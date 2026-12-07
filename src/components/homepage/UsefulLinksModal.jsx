@@ -17,24 +17,41 @@ const UsefulLinksModal = ({ user, userRoles = [] }) => {
   const [error, setError] = useState("");
 
   useEffect(() => {
+    const controller = new AbortController();
+    let isMounted = true;
+    const timeoutId = window.setTimeout(() => controller.abort(), 15000);
+
     const fetchLinks = async () => {
       try {
         const { data, error: dbErr } = await supabase
           .from("useful_links")
           .select("*")
-          .order("link_name", { ascending: true });
+          .order("link_name", { ascending: true })
+          .abortSignal(controller.signal);
 
         if (dbErr) throw dbErr;
-        setLinks(data || []);
+        if (isMounted) setLinks(data || []);
       } catch (err) {
+        if (!isMounted) return;
         console.error("Error loading useful links:", err);
-        setError("Could not load useful links. Please try again later.");
+        setError(
+          controller.signal.aborted
+            ? "Loading useful links timed out. Please try again later."
+            : "Could not load useful links. Please try again later."
+        );
       } finally {
-        setLoading(false);
+        window.clearTimeout(timeoutId);
+        if (isMounted) setLoading(false);
       }
     };
 
     fetchLinks();
+
+    return () => {
+      isMounted = false;
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
   }, []);
 
   // Compute the current user's bitwise role mask
