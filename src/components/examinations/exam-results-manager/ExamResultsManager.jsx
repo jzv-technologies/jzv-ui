@@ -423,6 +423,14 @@ const ExamResultsManager = ({
       .filter(Boolean);
   }, [activeResults, subjects]);
 
+  const printSheetSubjects = useMemo(() => {
+    const list = activeSubjects.length > 0 ? activeSubjects : allSubjectsToShow;
+    return list.map((sub) => ({
+      ...sub,
+      max_marks: classResultsIndex[String(sub.id)]?.max_marks ?? sub.max_marks,
+    }));
+  }, [activeSubjects, allSubjectsToShow, classResultsIndex]);
+
   const activeSlots = useMemo(() => {
     if (!selectedScheduleId || !selectedClassId || activeResults.length === 0) return {};
     const slotsMap = {};
@@ -1179,7 +1187,7 @@ const ExamResultsManager = ({
         onClose={() => setShowPrintSheetModal(false)}
         schedule={selectedSchedule}
         selectedClass={selectedClass}
-        subjects={activeSubjects.length > 0 ? activeSubjects : allSubjectsToShow}
+        subjects={printSheetSubjects}
         students={classStudents}
       />
 
