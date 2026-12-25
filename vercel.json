@@ -1,7 +1,22 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
+  "redirects": [
+    {
+      "source": "/english/reading",
+      "destination": "/english/reading/",
+      "permanent": true
+    }
+  ],
   "rewrites": [
+    {
+      "source": "/english/reading/",
+      "destination": "https://english-reading-digital.vercel.app/"
+    },
+    {
+      "source": "/english/reading/:path*",
+      "destination": "https://english-reading-digital.vercel.app/:path*"
+    },
     {
       "source": "/(.*)",
       "destination": "/index.html"
