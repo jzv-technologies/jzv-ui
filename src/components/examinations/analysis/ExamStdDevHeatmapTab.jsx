@@ -9,6 +9,7 @@ import {
   REVIEW_GUIDE_CONTENT,
 } from './stdDevActionPlan';
 import { resolvePeerGroupsForSchedule } from './peerGroupUtils';
+import ClassTreemapNoticeModal from './ClassTreemapNoticeModal';
 
 export { evaluateStdDevStatus };
 
@@ -83,6 +84,9 @@ const ExamStdDevHeatmapTab = ({
 
   // Active cell detail modal
   const [activeCellDetail, setActiveCellDetail] = useState(null);
+
+  // Classroom Notice Board Treemap modal (null = closed; '' or classId = open)
+  const [treemapClassId, setTreemapClassId] = useState(null);
 
   // Close cell modal on Escape key
   useEffect(() => {
@@ -1288,6 +1292,18 @@ const ExamStdDevHeatmapTab = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Classroom Notice Board Treemap Poster */}
+            <button
+              type="button"
+              onClick={() => setTreemapClassId(targetClasses[0] ? String(targetClasses[0].id) : '')}
+              disabled={targetClasses.length === 0}
+              className="px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-bold transition-all cursor-pointer shadow-2xs flex items-center gap-1.5 disabled:opacity-40"
+              title="Open printable A4 Classroom Notice Board Treemap poster"
+            >
+              <i className="fas fa-th-large" />
+              <span>Notice Board Treemap</span>
+            </button>
+
             {/* Plain-English / Urdu Review & Action Guide Toggle */}
             <button
               type="button"
@@ -1890,6 +1906,14 @@ const ExamStdDevHeatmapTab = ({
                       >
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <span className="font-black text-dark-primary text-xs">{cls.name}</span>
+                          <button
+                            type="button"
+                            onClick={() => setTreemapClassId(String(cls.id))}
+                            className="w-5 h-5 rounded-md bg-violet-50 hover:bg-violet-100 text-violet-600 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                            title={`Print Notice Board Treemap for ${cls.name}`}
+                          >
+                            <i className="fas fa-th-large text-[9px]" />
+                          </button>
                           {rowAlert?.severity && (
                             <span
                               className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
@@ -2229,6 +2253,19 @@ const ExamStdDevHeatmapTab = ({
       {/* ── Runtime Cell Review & Action Plan Modal ── */}
       {cellModal &&
         (typeof document !== 'undefined' ? createPortal(cellModal, document.body) : cellModal)}
+
+      {/* ── Classroom Notice Board Treemap Poster Modal ── */}
+      <ClassTreemapNoticeModal
+        isOpen={treemapClassId !== null}
+        onClose={() => setTreemapClassId(null)}
+        schedule={schedule}
+        classes={targetClasses}
+        subjects={targetSubjects}
+        matrixData={matrixData}
+        allowThresholdOverride={allowThresholdOverride}
+        peerResolution={peerResolution}
+        initialClassId={treemapClassId || ''}
+      />
     </div>
   );
 };
