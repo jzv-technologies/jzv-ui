@@ -26,32 +26,32 @@ export const REVIEW_GUIDE_CONTENT = {
       'across four clear color families — with B.Avg (Bottom 35%, max 15) as a floor check — so teachers immediately know both performance and the exact next teaching action.',
     cards: {
       green: {
-        title: 'Green — Good Performance',
+        title: 'Green — Effective Delivery',
         actionBadge: 'Continue / Enrich',
         bullets: [
-          { lead: 'Mastery (≥75% Avg, Tight Gap):', text: 'Whole class excelling together — enrich & share best practices.' },
-          { lead: 'Strong, some spread (≥75% Avg, Moderate Gap):', text: 'Strong average with mild spread — keep lower tail steady.' },
-          { lead: 'Steady pass (50–74.9% Avg, Tight Gap):', text: 'Consistent passing performance — push toward 75%+ mastery.' },
+          { lead: 'Model Delivery (≥75% Avg, Tight Gap):', text: 'Teaching landed strongly across the entire class — enrich & share best practices.' },
+          { lead: 'Strong Impact (≥75% Avg, Moderate Gap):', text: 'Great results — tighten a few concepts for the lower tail.' },
+          { lead: 'On Track (50–74.9% Avg, Tight Gap):', text: 'Even grasp — ready to push the class toward 75%+ mastery.' },
         ],
       },
       amber: {
-        title: 'Amber — Caution / Attention',
+        title: 'Amber — Monitor & Adjust',
         actionBadge: 'Monitor / Targeted support',
-        body: 'Top-heavy split (≥75% Avg, Wide Gap) or Uneven understanding (50–74.9% Avg, Moderate Gap). Overall average passes, but some learners are lagging behind peers.',
+        body: 'Strong Top, Lift Tail (≥75% Avg, Wide Gap) or Uneven Grasp — Check Pacing (50–74.9% Avg, Moderate Gap). Overall average passes, but some learners need targeted support.',
         actionLead: 'Action:',
         actionText: 'Monitor bottom 35% (B.Avg), provide targeted revision, and compare pacing with Green peer classes.',
       },
       red: {
-        title: 'Red — Intervention Required',
+        title: 'Red — Remedial Support Needed',
         actionBadge: 'Remedial teaching',
-        body: 'High-risk gap (50–74.9% Avg, Wide Gap), Failing & uneven (<50% Avg, Moderate Gap), or Critical (<50% Avg, Wide Gap).',
+        body: 'Close the Gap (50–74.9% Avg, Wide Gap), Needs Remedial Support (<50% Avg, Moderate Gap), or Priority Intervention (<50% Avg, Wide Gap).',
         actionLead: 'Action:',
         actionText: 'Run structured small-group remedial teaching for students below 50% without slowing top performers.',
       },
       purple: {
-        title: 'Blue — Special Teaching Action',
+        title: 'Blue — Whole-Class Re-teaching',
         actionBadge: 'Whole-class re-teaching',
-        body: 'Whole-class re-teach (<50% Avg, Tight Gap). Almost the entire class struggled together — this calls for a different teaching approach, not just individual tutoring.',
+        body: 'Re-teach Core Concepts (<50% Avg, Tight Gap). Almost the entire class struggled together — this calls for a fresh delivery approach, not just individual tutoring.',
         actionLead: 'Action:',
         actionText: 'Re-teach core chapters to the entire class step-by-step and run a short diagnostic re-test before moving on.',
       },
@@ -288,10 +288,10 @@ export const evaluateStdDevStatus = (
         modalFormulaBgClass: 'bg-white/30 text-[#082F49]',
         subTextClass: 'text-[#082F49]/85',
         showCautionIcon: true,
-        cellTag: 'Re-teach',
-        label: 'Whole-class re-teach',
-        shadeLabel: 'Whole-class re-teach',
-        shadeLabelUr: 'پوری جماعت کو دوبارہ پڑھائیں',
+        cellTag: 'Re-teach Class',
+        label: 'Re-teach Core Concepts',
+        shadeLabel: 'Re-teach Core Concepts',
+        shadeLabelUr: 'بنیادی تصورات دوبارہ پڑھائیں',
         teacherAction: 'Whole-class re-teaching',
         teacherActionUr: 'پوری جماعت کو دوبارہ پڑھائیں',
         actionIcon: 'fa-chalkboard-user',
@@ -316,10 +316,10 @@ export const evaluateStdDevStatus = (
         modalFormulaBgClass: 'bg-black/25 text-white',
         subTextClass: 'text-white/90',
         showCautionIcon: true,
-        cellTag: 'Critical',
-        label: 'Critical',
-        shadeLabel: 'Critical',
-        shadeLabelUr: 'شدید صورتحال (Critical)',
+        cellTag: 'Priority Review',
+        label: 'Priority Intervention',
+        shadeLabel: 'Priority Intervention',
+        shadeLabelUr: 'اولین ترجیحی جائزہ',
         teacherAction: 'Remedial teaching',
         teacherActionUr: 'ریمیڈیل تدریس (فوری)',
         actionIcon: 'fa-life-ring',
@@ -343,10 +343,10 @@ export const evaluateStdDevStatus = (
       modalFormulaBgClass: 'bg-black/20 text-white',
       subTextClass: 'text-white/90',
       showCautionIcon: true,
-      cellTag: 'Failing',
-      label: 'Failing & uneven',
-      shadeLabel: 'Failing & uneven',
-      shadeLabelUr: 'کم اوسط اور ناہموار',
+      cellTag: 'Needs Support',
+      label: 'Needs Remedial Support',
+      shadeLabel: 'Needs Remedial Support',
+      shadeLabelUr: 'ریمیڈیل معاونت درکار',
       teacherAction: 'Remedial teaching',
       teacherActionUr: 'ریمیڈیل تدریس',
       actionIcon: 'fa-life-ring',
@@ -373,10 +373,10 @@ export const evaluateStdDevStatus = (
         modalFormulaBgClass: 'bg-black/20 text-white',
         subTextClass: 'text-white/90',
         showCautionIcon: isFloorFailing,
-        cellTag: 'Mastery',
-        label: 'Mastery',
-        shadeLabel: 'Mastery',
-        shadeLabelUr: 'عمدہ معیار (Mastery)',
+        cellTag: 'Model Delivery',
+        label: 'Model Delivery',
+        shadeLabel: 'Model Delivery',
+        shadeLabelUr: 'مثالی تدریس (Model Delivery)',
         teacherAction: 'Continue / Enrich',
         teacherActionUr: 'جاری رکھیں / مزید بہتر بنائیں',
         actionIcon: 'fa-circle-check',
@@ -401,10 +401,10 @@ export const evaluateStdDevStatus = (
         modalFormulaBgClass: 'bg-black/10 text-[#422006]',
         subTextClass: 'text-[#422006]/85',
         showCautionIcon: isFloorFailing,
-        cellTag: 'Top-heavy',
-        label: 'Top-heavy split',
-        shadeLabel: 'Top-heavy split',
-        shadeLabelUr: 'اوپر کا رجحان (Top-heavy)',
+        cellTag: 'Lift Tail',
+        label: 'Strong Top, Lift Tail',
+        shadeLabel: 'Strong Top, Lift Tail',
+        shadeLabelUr: 'کمزور طلبہ کو ساتھ لائیں',
         teacherAction: 'Monitor / Targeted support',
         teacherActionUr: 'نگرانی / مخصوص معاونت',
         actionIcon: 'fa-eye',
@@ -428,10 +428,10 @@ export const evaluateStdDevStatus = (
       modalFormulaBgClass: 'bg-black/10 text-[#052E16]',
       subTextClass: 'text-[#052E16]/85',
       showCautionIcon: isFloorFailing,
-      cellTag: 'Strong',
-      label: 'Strong, some spread',
-      shadeLabel: 'Strong, some spread',
-      shadeLabelUr: 'مضبوط اوسط، ہلکا فرق',
+      cellTag: 'Strong Impact',
+      label: 'Strong Impact',
+      shadeLabel: 'Strong Impact',
+      shadeLabelUr: 'مؤثر تدریس (Strong Impact)',
       teacherAction: 'Continue / Enrich',
       teacherActionUr: 'جاری رکھیں / مزید بہتر بنائیں',
       actionIcon: 'fa-circle-check',
@@ -457,10 +457,10 @@ export const evaluateStdDevStatus = (
       modalFormulaBgClass: 'bg-black/10 text-[#1A2E05]',
       subTextClass: 'text-[#1A2E05]/85',
       showCautionIcon: isFloorFailing,
-      cellTag: 'Steady pass',
-      label: 'Steady pass',
-      shadeLabel: 'Steady pass',
-      shadeLabelUr: 'متوازن کامیابی',
+      cellTag: 'On Track',
+      label: 'On Track',
+      shadeLabel: 'On Track',
+      shadeLabelUr: 'درست سمت (On Track)',
       teacherAction: 'Continue / Enrich',
       teacherActionUr: 'جاری رکھیں / مزید بہتر بنائیں',
       actionIcon: 'fa-circle-check',
@@ -485,10 +485,10 @@ export const evaluateStdDevStatus = (
       modalFormulaBgClass: 'bg-black/10 text-[#7F1D1D]',
       subTextClass: 'text-[#7F1D1D]/85',
       showCautionIcon: isFloorFailing,
-      cellTag: 'High-risk',
-      label: 'High-risk gap',
-      shadeLabel: 'High-risk gap',
-      shadeLabelUr: 'بڑا فرق (High-risk)',
+      cellTag: 'Close Gap',
+      label: 'Close the Gap',
+      shadeLabel: 'Close the Gap',
+      shadeLabelUr: 'فرق کم کریں (Close Gap)',
       teacherAction: 'Remedial teaching',
       teacherActionUr: 'ریمیڈیل تدریس',
       actionIcon: 'fa-life-ring',
@@ -512,10 +512,10 @@ export const evaluateStdDevStatus = (
     modalFormulaBgClass: 'bg-black/10 text-[#422006]',
     subTextClass: 'text-[#422006]/85',
     showCautionIcon: isFloorFailing,
-    cellTag: 'Uneven',
-    label: 'Uneven understanding',
-    shadeLabel: 'Uneven understanding',
-    shadeLabelUr: 'ناہموار تفہیم',
+    cellTag: 'Check Pacing',
+    label: 'Uneven Grasp — Check Pacing',
+    shadeLabel: 'Uneven Grasp — Check Pacing',
+    shadeLabelUr: 'رفتار و تفہیم کا جائزہ لیں',
     teacherAction: 'Monitor / Targeted support',
     teacherActionUr: 'نگرانی / مخصوص معاونت',
     actionIcon: 'fa-eye',
@@ -1037,7 +1037,7 @@ export const buildCellActionPlan = (
   const actions = [];
 
   if (status.code === 'PURPLE') {
-    headline = 'Whole-class re-teach — Different Teaching Approach Needed';
+    headline = 'Re-teach Core Concepts — Fresh Teaching Approach Needed';
     whatItReveals = `${className}${peerSnippet} has a tight Marks Gap (${A1}) in ${subjectName}, but the class average is only ${meanMark}% (below the 50% pass mark). Almost the entire class struggled together, signaling a need for whole-class re-teaching rather than individual remediation. ${rangeSnippet} ${strugglingSnippet}`;
     actions.push(
       {
@@ -1058,7 +1058,7 @@ export const buildCellActionPlan = (
       }
     );
   } else if (status.shade === 'green-mastery') {
-    headline = 'Mastery — Continue / Enrich';
+    headline = 'Model Delivery — Continue / Enrich';
     whatItReveals = `${className}${peerSnippet} is excelling together in ${subjectName} with a tight Marks Gap (${A1} vs class ${B1 ?? '—'} and Peer Group ${C1 ?? '—'}) and a strong average (${meanMark}%). ${rangeSnippet} ${above75Count} of ${studentCount} students scored ≥75%.`;
     actions.push(
       {
@@ -1073,7 +1073,7 @@ export const buildCellActionPlan = (
       }
     );
   } else if (status.shade === 'green-strong-spread') {
-    headline = 'Strong, some spread — Continue / Enrich';
+    headline = 'Strong Impact — Continue / Enrich';
     whatItReveals = `${className}${peerSnippet} achieved a strong average (${meanMark}%) in ${subjectName} with a moderate Marks Gap (${A1}). ${rangeSnippet} ${strugglingSnippet}`;
     actions.push({
       owner: 'Subject Teacher',
@@ -1081,7 +1081,7 @@ export const buildCellActionPlan = (
       detail: 'A quick revision of the 1–2 trickier question types will pull the lower tail closer to the top group.',
     });
   } else if (status.code === 'GREEN') {
-    headline = 'Steady pass — Continue / Enrich';
+    headline = 'On Track — Continue / Enrich';
     whatItReveals = `${className}${peerSnippet} has a tight Marks Gap (${A1} vs class ${B1 ?? '—'} and Peer Group ${C1 ?? '—'}) with a steady passing average (${meanMark}%). ${
       isFloorFailing ? `Keep an eye on B.Avg (${bottomAvg}%), which is still below 50%. ` : ''
     }${rangeSnippet} ${strugglingSnippet}`;
@@ -1095,8 +1095,8 @@ export const buildCellActionPlan = (
   } else if (status.code === 'AMBER') {
     headline =
       status.shade === 'amber-top-heavy'
-        ? 'Top-heavy split — Monitor / Targeted Support'
-        : 'Uneven understanding — Monitor / Targeted Support';
+        ? 'Strong Top, Lift Tail — Monitor / Targeted Support'
+        : 'Uneven Grasp — Check Pacing';
     whatItReveals = `${className}${peerSnippet} has a passing average (${meanMark}%) in ${subjectName}, but the Marks Gap (${A1} vs class ${B1 ?? '—'} and Peer Group ${C1 ?? '—'}) indicates uneven grasp across learners. ${rangeSnippet} ${strugglingSnippet}`;
     actions.push(
       {
@@ -1113,10 +1113,10 @@ export const buildCellActionPlan = (
     // RED
     headline =
       status.shade === 'red-critical'
-        ? 'Critical — Urgent Remedial Teaching Required'
+        ? 'Priority Intervention — Urgent Remedial Teaching'
         : status.shade === 'red-failing'
-          ? 'Failing & uneven — Significant Learning Difficulties'
-          : 'High-risk gap — Remedial Teaching Needed';
+          ? 'Needs Remedial Support — Simplify & Coach Key Topics'
+          : 'Close the Gap — Small-Group Remedial Coaching';
     whatItReveals = `${className}${peerSnippet} requires intervention in ${subjectName} (Avg ${meanMark}%, Gap ${A1} vs class ${B1 ?? '—'} and Peer Group ${C1 ?? '—'}). ${rangeSnippet} ${strugglingSnippet}`;
     actions.push(
       {

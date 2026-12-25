@@ -162,47 +162,47 @@ const computeScheduleMatrix = (
  */
 const SHADE_META = {
   'green-mastery': {
-    short: 'Mastery',
+    short: 'Model Delivery',
     rank: 6.0,
     pillClass: 'bg-[#008000] text-white border-[#006400]',
   },
   'green-strong-spread': {
-    short: 'Strong, some spread',
+    short: 'Strong Impact',
     rank: 5.2,
     pillClass: 'bg-[#00B050] text-[#052E16] border-[#008F40]',
   },
   'green-steady': {
-    short: 'Steady pass',
+    short: 'On Track',
     rank: 4.5,
     pillClass: 'bg-[#92D050] text-[#1A2E05] border-[#7AB838]',
   },
   'amber-top-heavy': {
-    short: 'Top-heavy split',
+    short: 'Lift Tail',
     rank: 3.4,
     pillClass: 'bg-[#FFC000] text-[#422006] border-[#D9A300]',
   },
   'amber-uneven': {
-    short: 'Uneven',
+    short: 'Check Pacing',
     rank: 3.0,
     pillClass: 'bg-[#FFC000] text-[#422006] border-[#D9A300]',
   },
   'red-high-risk': {
-    short: 'High-risk gap',
+    short: 'Close Gap',
     rank: 1.5,
     pillClass: 'bg-[#FF9999] text-[#7F1D1D] border-[#F27979]',
   },
   'purple-reteach': {
-    short: 'Whole-class re-teach',
+    short: 'Re-teach Class',
     rank: 1.2,
     pillClass: 'bg-[#3399FF] text-[#082F49] border-[#1A7FE6]',
   },
   'red-failing': {
-    short: 'Failing',
+    short: 'Needs Support',
     rank: 0.7,
     pillClass: 'bg-[#FF0000] text-white border-[#CC0000]',
   },
   'red-critical': {
-    short: 'Critical',
+    short: 'Priority Review',
     rank: 0.0,
     pillClass: 'bg-[#C00000] text-white border-[#990000]',
   },
@@ -257,12 +257,20 @@ const describeTransition = (prevStatus, currStatus, gapDelta, meanDelta, bottomD
     else if (meanDelta <= -3 && gapDelta >= -0.5) rawMove = 'down';
   }
 
-  // Never call a still-Red cell or a sharp score drop "improved"
+  const stayedMastery =
+    prevStatus.shade === 'green-mastery' && currStatus.shade === 'green-mastery';
+  const stayedGreen = prevStatus.code === 'GREEN' && currStatus.code === 'GREEN';
+
+  // Never call a still-Red cell "improved", and never call Mastery->Mastery (or Green->Green) with a dip "worsened"
   let direction = 'same';
   if (isStillRed) {
     if (rawMove === 'up' && !scoresDroppedSignificantly) direction = 'easing';
     else if (rawMove === 'down' || scoresDroppedSignificantly) direction = 'worsened';
     else direction = 'still-red';
+  } else if (stayedMastery && (rawMove === 'down' || scoresDroppedSignificantly)) {
+    direction = 'dip';
+  } else if (stayedGreen && !indicatorChanged && (rawMove === 'down' || scoresDroppedSignificantly)) {
+    direction = 'dip';
   } else if (scoresDroppedSignificantly) {
     direction = rawMove === 'up' ? 'slipped' : 'worsened';
   } else {
@@ -307,35 +315,35 @@ const describeTransition = (prevStatus, currStatus, gapDelta, meanDelta, bottomD
     landingPhrase = `Moved to ${getShadeMeta(currStatus).short} vs. peers, but scores dropped`;
   } else if (currStatus.shade === 'green-mastery') {
     landingPhrase = indicatorChanged
-      ? 'Reached Mastery — continue / enrich'
-      : 'Held in Mastery — continue / enrich';
+      ? 'Reached Model Delivery — continue / enrich'
+      : 'Held in Model Delivery — continue / enrich';
   } else if (currStatus.shade === 'green-strong-spread') {
-    landingPhrase = 'Strong, some spread — continue / enrich';
+    landingPhrase = 'Strong Impact — tighten a few concepts';
   } else if (currStatus.shade === 'green-steady') {
     landingPhrase = indicatorChanged
-      ? 'Moved into Steady pass — continue / enrich'
-      : 'Held Steady pass — push toward Mastery';
+      ? 'On Track — continue / push toward 75%+'
+      : 'Stayed On Track — push toward 75%+';
   } else if (currStatus.code === 'PURPLE') {
-    landingPhrase = 'Whole-class re-teach (<50% avg, tight gap)';
+    landingPhrase = 'Re-teach Core Concepts (<50% avg, tight gap)';
   } else if (currStatus.shade === 'red-critical') {
     landingPhrase =
       direction === 'easing'
-        ? 'Eased slightly, still Critical — remedial teaching'
-        : 'Critical (<50% avg, wide gap) — urgent remedial teaching';
+        ? 'Eased slightly, still Priority Review — remedial teaching'
+        : 'Priority Intervention (<50% avg, wide gap)';
   } else if (currStatus.shade === 'red-failing') {
     landingPhrase =
       direction === 'easing'
-        ? 'Eased slightly, still Failing & uneven — remedial teaching'
-        : 'Failing & uneven (<50% avg) — remedial teaching';
+        ? 'Eased slightly, still Needs Support — remedial teaching'
+        : 'Needs Remedial Support (<50% avg)';
   } else if (currStatus.shade === 'red-high-risk') {
     landingPhrase =
       direction === 'easing'
-        ? 'Gap eased, still High-risk — remedial teaching'
-        : 'High-risk gap — remedial teaching needed';
+        ? 'Gap eased, still Close the Gap — remedial coaching'
+        : 'Close the Gap — small-group coaching needed';
   } else if (currStatus.shade === 'amber-top-heavy') {
-    landingPhrase = 'Top-heavy split (≥75% avg) — monitor / targeted support';
+    landingPhrase = 'Strong Top, Lift Tail — support lower 35%';
   } else {
-    landingPhrase = 'Uneven understanding — monitor / targeted support';
+    landingPhrase = 'Check Pacing — targeted revision needed';
   }
 
   return {
@@ -1220,15 +1228,19 @@ const ExamScheduleComparisonTab = ({
                     >
                       Subject
                     </th>
-                    <th className="py-3 px-3 text-right whitespace-nowrap">
-                      <div>{previousSchedule.name}</div>
-                      <div className="text-[9px] text-indigo-700 font-black normal-case">
+                    <th className="py-3 px-2.5 text-right w-[108px] max-w-[112px] whitespace-normal align-top">
+                      <div className="leading-tight line-clamp-2" title={previousSchedule.name}>
+                        {previousSchedule.name}
+                      </div>
+                      <div className="text-[9px] text-indigo-700 font-black normal-case mt-0.5">
                         (Previous)
                       </div>
                     </th>
-                    <th className="py-3 px-3 text-right whitespace-nowrap">
-                      <div>{currentSchedule.name}</div>
-                      <div className="text-[9px] text-pink-700 font-black normal-case">
+                    <th className="py-3 px-2.5 text-right w-[108px] max-w-[112px] whitespace-normal align-top">
+                      <div className="leading-tight line-clamp-2" title={currentSchedule.name}>
+                        {currentSchedule.name}
+                      </div>
+                      <div className="text-[9px] text-pink-700 font-black normal-case mt-0.5">
                         (Current)
                       </div>
                     </th>
@@ -1371,6 +1383,11 @@ const ExamScheduleComparisonTab = ({
                           {row.direction === 'improved' && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px] mr-1">
                               <i className="fas fa-arrow-trend-up text-[9px]" /> Improved
+                            </span>
+                          )}
+                          {row.direction === 'dip' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300/70 font-bold text-[10px] mr-1">
+                              <i className="fas fa-arrow-trend-down text-[9px]" /> Slight Dip
                             </span>
                           )}
                           {row.direction === 'easing' && (

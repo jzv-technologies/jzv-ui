@@ -1680,7 +1680,7 @@ const ExamStdDevHeatmapTab = ({
                 </span>
               </div>
               <p className="text-[10px] text-slate-600 leading-tight mt-0.5">
-                <strong>Mastery</strong> · <strong>Strong</strong> · <strong>Steady pass</strong>
+                <strong>Model Delivery</strong> · <strong>Strong Impact</strong> · <strong>On Track</strong>
               </p>
             </div>
           </div>
@@ -1701,7 +1701,7 @@ const ExamStdDevHeatmapTab = ({
                 </span>
               </div>
               <p className="text-[10px] text-slate-600 leading-tight mt-0.5">
-                <strong>Uneven</strong> (50–74.9%) · <strong>Top-heavy split</strong> (≥75%)
+                <strong>Check Pacing</strong> (50–74.9%) · <strong>Lift Tail</strong> (≥75%)
               </p>
             </div>
           </div>
@@ -1721,8 +1721,8 @@ const ExamStdDevHeatmapTab = ({
                 </span>
               </div>
               <p className="text-[10px] text-slate-600 leading-tight mt-0.5">
-                <strong>High-risk gap</strong> · <strong>Failing</strong> ·{' '}
-                <strong>Critical</strong>
+                <strong>Close Gap</strong> · <strong>Needs Support</strong> ·{' '}
+                <strong>Priority Review</strong>
               </p>
             </div>
           </div>
