@@ -5,8 +5,10 @@ import {
   evaluateStdDevStatus,
   analyzeMatrixPatterns,
   buildCellActionPlan,
+  computeBottomGroupStats,
   REVIEW_GUIDE_CONTENT,
 } from './stdDevActionPlan';
+import { resolvePeerGroupsForSchedule } from './peerGroupUtils';
 
 export { evaluateStdDevStatus };
 
@@ -31,7 +33,7 @@ const LanguageToggle = ({ lang, onChange }) => (
     <button
       type="button"
       onClick={() => onChange('ur')}
-      className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer urdu-text !leading-none ${
+      className={`px-3 py-0.5 rounded-lg transition-all cursor-pointer urdu-text text-base !leading-normal ${
         lang === 'ur'
           ? 'bg-indigo-600 text-white shadow-2xs'
           : 'text-slate-600 hover:text-slate-900'
@@ -52,15 +54,24 @@ const ExamStdDevHeatmapTab = ({
   results = [],
   entries = [],
   loading = false,
+  allPeerGroups = [],
+  allPeerGroupClasses = [],
+  onOpenPeerGroups = null,
 }) => {
-  // Option: Include A1 <= 5.0 in Green Rule (Requirement 6)
+  // Option: Include A1 <= 5.0 in Tight Gap Rule
   const [allowThresholdOverride, setAllowThresholdOverride] = useState(true);
+
+  // Active Peer Group filter ('all' | peerGroupId | 'ungrouped')
+  const [selectedPeerGroupId, setSelectedPeerGroupId] = useState('all');
 
   // Transpose View Toggle: false = Class rows × Subject cols; true = Subject rows × Class cols
   const [isTransposed, setIsTransposed] = useState(false);
 
   // Show Class Mean % inside each heatmap cell alongside A1
   const [showMeanInCells, setShowMeanInCells] = useState(true);
+
+  // Show Bottom-35% Average (max 15) inside each heatmap cell alongside A1
+  const [showBottomAvgInCells, setShowBottomAvgInCells] = useState(true);
 
   // Toggle plain-English / Urdu Review & Action Guide panel
   const [showActionGuide, setShowActionGuide] = useState(false);
@@ -94,12 +105,44 @@ const ExamStdDevHeatmapTab = ({
     return idx;
   }, [results]);
 
-  // Target classes filtered
+  // Resolve effective Peer Groups for this schedule (Custom Override or Default)
+  const peerResolution = useMemo(
+    () => resolvePeerGroupsForSchedule(allPeerGroups, allPeerGroupClasses, schedule?.id),
+    [allPeerGroups, allPeerGroupClasses, schedule?.id]
+  );
+
+  // Reset peer group filter if selected group no longer exists
+  useEffect(() => {
+    if (selectedPeerGroupId === 'all' || selectedPeerGroupId === 'ungrouped') return;
+    if (!peerResolution.groups.some((g) => String(g.id) === String(selectedPeerGroupId))) {
+      setSelectedPeerGroupId('all');
+    }
+  }, [peerResolution.groups, selectedPeerGroupId]);
+
+  // Target classes filtered by header class filter + active Peer Group pill
   const targetClasses = useMemo(() => {
     if (!classes || classes.length === 0) return [];
-    if (!selectedClassIds || selectedClassIds.length === 0) return classes;
-    return classes.filter((c) => selectedClassIds.map(String).includes(String(c.id)));
-  }, [classes, selectedClassIds]);
+    let list = classes;
+    if (selectedClassIds && selectedClassIds.length > 0) {
+      list = list.filter((c) => selectedClassIds.map(String).includes(String(c.id)));
+    }
+    if (peerResolution.hasConfiguredGroups && selectedPeerGroupId !== 'all') {
+      if (selectedPeerGroupId === 'ungrouped') {
+        list = list.filter((c) => !peerResolution.classToGroupMap[String(c.id)]);
+      } else {
+        list = list.filter(
+          (c) =>
+            String(peerResolution.classToGroupMap[String(c.id)]?.id) === String(selectedPeerGroupId)
+        );
+      }
+    }
+    return list;
+  }, [classes, selectedClassIds, peerResolution, selectedPeerGroupId]);
+
+  const ungroupedClassCount = useMemo(() => {
+    if (!peerResolution.hasConfiguredGroups) return 0;
+    return classes.filter((c) => !peerResolution.classToGroupMap[String(c.id)]).length;
+  }, [classes, peerResolution]);
 
   // Target subjects: subjects that have results in this schedule, filtered if multi-select or single subject is selected
   const targetSubjects = useMemo(() => {
@@ -182,7 +225,7 @@ const ExamStdDevHeatmapTab = ({
         const maxMarks = Number(res.max_marks) || 100;
         const passMarks =
           res.pass_marks !== null && res.pass_marks !== undefined ? Number(res.pass_marks) : null;
-        const passPct = passMarks !== null ? (passMarks / maxMarks) * 100 : 35;
+        const passPct = passMarks !== null ? (passMarks / maxMarks) * 100 : 50;
 
         const matchingEntries = entries.filter(
           (e) => String(e.result_id) === String(res.id) && !e.is_absent && e.marks_obtained !== null
@@ -211,9 +254,10 @@ const ExamStdDevHeatmapTab = ({
         const roundedMean = Math.round(mean * 10) / 10;
         const minMark = Math.round(Math.min(...markPcts) * 10) / 10;
         const maxMark = Math.round(Math.max(...markPcts) * 10) / 10;
-        const below50Count = markPcts.filter((p) => p <= 50).length;
-        const above75Count = markPcts.filter((p) => p > 75).length;
+        const below50Count = markPcts.filter((p) => p < 50).length;
+        const above75Count = markPcts.filter((p) => p >= 75).length;
         const failCount = markPcts.filter((p) => p < passPct).length;
+        const { bottomAvg, bottomCount } = computeBottomGroupStats(markPcts);
 
         cells[key] = {
           A1,
@@ -226,6 +270,8 @@ const ExamStdDevHeatmapTab = ({
           failCount,
           passPct,
           maxMarks,
+          bottomAvg,
+          bottomCount,
         };
 
         classValuesMap[String(cls.id)].push(A1);
@@ -250,7 +296,9 @@ const ExamStdDevHeatmapTab = ({
       }
     });
 
-    // 3. Calculate C1 (Subject Std Dev) = Average of A1 for each subject
+    // 3. Calculate C1 (Subject Peer Gap):
+    //    - Overall displayed C1 across visible targetClasses (for column header)
+    //    - Peer-Group-scoped C1 so each class is compared strictly against its own Peer Group!
     const subjectStdDevs = {};
     targetSubjects.forEach((sub) => {
       const arr = subjectValuesMap[String(sub.id)] || [];
@@ -262,6 +310,61 @@ const ExamStdDevHeatmapTab = ({
       }
     });
 
+    const peerSubjectValuesMap = {}; // `${groupKey}_${subId}` -> number[]
+    if (peerResolution.hasConfiguredGroups) {
+      classes.forEach((cls) => {
+        const grpId = peerResolution.classToGroupMap[String(cls.id)]?.id || 'ungrouped';
+        targetSubjects.forEach((sub) => {
+          const key = `${cls.id}_${sub.id}`;
+          let cellA1 = cells[key]?.A1 ?? null;
+          if (cellA1 === null) {
+            // Compute A1 for peer class even if currently filtered out so peer C1 never drifts
+            const res = classSubjectResultIndex[key];
+            if (res) {
+              const maxM = Number(res.max_marks) || 100;
+              const match = entries.filter(
+                (e) =>
+                  String(e.result_id) === String(res.id) &&
+                  !e.is_absent &&
+                  e.marks_obtained !== null
+              );
+              if (match.length > 0) {
+                const pcts = match.map((e) =>
+                  Math.max(0, Math.min(100, (Number(e.marks_obtained) / maxM) * 100))
+                );
+                const m = pcts.reduce((a, b) => a + b, 0) / pcts.length;
+                const sd =
+                  pcts.length > 1
+                    ? Math.sqrt(pcts.reduce((a, b) => a + Math.pow(b - m, 2), 0) / pcts.length)
+                    : 0;
+                cellA1 = Math.round(sd * 10) / 10;
+              }
+            }
+          }
+          if (cellA1 !== null) {
+            const pKey = `${grpId}_${sub.id}`;
+            if (!peerSubjectValuesMap[pKey]) peerSubjectValuesMap[pKey] = [];
+            peerSubjectValuesMap[pKey].push(cellA1);
+          }
+        });
+      });
+    }
+
+    const peerSubjectStdDevs = {};
+    Object.entries(peerSubjectValuesMap).forEach(([pKey, arr]) => {
+      peerSubjectStdDevs[pKey] =
+        arr.length > 0 ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : null;
+    });
+
+    const getSubjectC1 = (clsId, subId) => {
+      if (peerResolution.hasConfiguredGroups) {
+        const grpId = peerResolution.classToGroupMap[String(clsId)]?.id || 'ungrouped';
+        const val = peerSubjectStdDevs[`${grpId}_${subId}`];
+        if (val !== undefined && val !== null) return val;
+      }
+      return subjectStdDevs[String(subId)] ?? null;
+    };
+
     const grandAverageStdDev =
       countAllStdDevs > 0 ? Math.round((totalAllStdDevs / countAllStdDevs) * 10) / 10 : 0;
 
@@ -269,24 +372,35 @@ const ExamStdDevHeatmapTab = ({
       cells,
       classStdDevs,
       subjectStdDevs,
+      peerSubjectStdDevs,
+      getSubjectC1,
       grandAverageStdDev,
     };
-  }, [results, entries, targetClasses, targetSubjects, classSubjectResultIndex]);
+  }, [
+    results,
+    entries,
+    classes,
+    targetClasses,
+    targetSubjects,
+    classSubjectResultIndex,
+    peerResolution,
+  ]);
 
-  // Detect whole-row, whole-column, green-low-avg, and severe-red patterns
+  // Detect whole-row, peer-scoped whole-column, re-teach, and critical patterns
   const patterns = useMemo(() => {
     return analyzeMatrixPatterns({
       targetClasses,
       targetSubjects,
       matrixData,
       allowThresholdOverride,
+      peerResolution,
     });
-  }, [targetClasses, targetSubjects, matrixData, allowThresholdOverride]);
+  }, [targetClasses, targetSubjects, matrixData, allowThresholdOverride, peerResolution]);
 
-  // Summary counts for color distributions (including shade counts)
+  // Summary counts for color distributions (including Purple whole-class re-teach)
   const statusStats = useMemo(() => {
     let green = 0;
-    let greenLow = 0;
+    let purple = 0;
     let greenHigh = 0;
     let red = 0;
     let redSevere = 0;
@@ -301,28 +415,39 @@ const ExamStdDevHeatmapTab = ({
         if (cell && cell.A1 !== null) {
           totalAssessed++;
           const B1 = matrixData.classStdDevs[String(cls.id)];
-          const C1 = matrixData.subjectStdDevs[String(sub.id)];
+          const C1 = matrixData.getSubjectC1(cls.id, sub.id);
           const status = evaluateStdDevStatus(
             cell.A1,
             B1,
             C1,
             allowThresholdOverride,
-            cell.meanMark
+            cell.meanMark,
+            cell.bottomAvg
           );
           if (status.code === 'GREEN') {
             green++;
-            if (status.shade === 'green-low') greenLow++;
-            if (status.shade === 'green-high') greenHigh++;
+            if (status.shade === 'green-mastery') greenHigh++;
+          } else if (status.code === 'PURPLE') {
+            purple++;
           } else if (status.code === 'RED') {
             red++;
-            if (status.shade === 'red-severe') redSevere++;
+            if (status.shade === 'red-critical') redSevere++;
           } else if (status.code === 'AMBER') amber++;
-          else if (status.code === 'BLUE') blue++;
         }
       });
     });
 
-    return { green, greenLow, greenHigh, red, redSevere, amber, blue, totalAssessed };
+    return {
+      green,
+      purple,
+      greenLow: purple,
+      greenHigh,
+      red,
+      redSevere,
+      amber,
+      blue,
+      totalAssessed,
+    };
   }, [matrixData, targetClasses, targetSubjects, allowThresholdOverride]);
 
   // Open runtime action plan modal for a given class + subject cell
@@ -332,14 +457,26 @@ const ExamStdDevHeatmapTab = ({
     if (!cell || cell.A1 === null || cell.A1 === undefined) return;
 
     const B1 = matrixData.classStdDevs[String(cls.id)];
-    const C1 = matrixData.subjectStdDevs[String(sub.id)];
-    const status = evaluateStdDevStatus(cell.A1, B1, C1, allowThresholdOverride, cell.meanMark);
+    const C1 = matrixData.getSubjectC1(cls.id, sub.id);
+    const peerGroupName = peerResolution.classToGroupMap[String(cls.id)]?.name || null;
+    const status = evaluateStdDevStatus(
+      cell.A1,
+      B1,
+      C1,
+      allowThresholdOverride,
+      cell.meanMark,
+      cell.bottomAvg
+    );
     const rowAlert = patterns.classAlerts[String(cls.id)] || null;
-    const colAlert = patterns.subjectAlerts[String(sub.id)] || null;
+    const colAlert =
+      typeof patterns.getSubjectAlert === 'function'
+        ? patterns.getSubjectAlert(cls.id, sub.id)
+        : patterns.subjectAlerts[String(sub.id)] || null;
 
     setActiveCellDetail({
       className: cls.name,
       subjectName: sub.name,
+      peerGroupName,
       A1: cell.A1,
       B1,
       C1,
@@ -351,6 +488,8 @@ const ExamStdDevHeatmapTab = ({
       above75Count: cell.above75Count,
       failCount: cell.failCount,
       passPct: cell.passPct,
+      bottomAvg: cell.bottomAvg,
+      bottomCount: cell.bottomCount,
       status,
       rowAlert,
       colAlert,
@@ -464,7 +603,7 @@ const ExamStdDevHeatmapTab = ({
       <div className="flex flex-col items-center justify-center py-24 bg-white border border-light-border rounded-3xl shadow-xs">
         <div className="w-10 h-10 border-4 border-violet-500 border-t-transparent rounded-full animate-spin mb-3" />
         <p className="text-xs font-semibold text-dark-muted">
-          Computing standard deviations across examination matrices...
+          Computing deviation heatmap across examination matrices...
         </p>
       </div>
     );
@@ -492,7 +631,9 @@ const ExamStdDevHeatmapTab = ({
       >
         <div
           dir={isUrdu ? 'rtl' : 'ltr'}
-          className="bg-white rounded-3xl border border-light-border shadow-2xl max-w-xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150"
+          className={`bg-white rounded-3xl border border-light-border shadow-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 ${
+            isUrdu ? 'max-w-2xl' : 'max-w-xl'
+          }`}
         >
           {/* Modal Header */}
           <div className="flex items-start justify-between gap-3 px-5 sm:px-6 py-4 border-b border-slate-100 bg-slate-50/70 shrink-0">
@@ -500,15 +641,17 @@ const ExamStdDevHeatmapTab = ({
               <div className="flex items-center gap-2 flex-wrap">
                 <span
                   className={`font-bold text-violet-600 uppercase tracking-wider ${
-                    isUrdu ? 'urdu-text text-xs tracking-normal' : 'text-[10px]'
+                    isUrdu
+                      ? 'urdu-text text-base tracking-normal normal-case !leading-normal'
+                      : 'text-[10px]'
                   }`}
                 >
                   {copy.modal.headerTag}
                 </span>
                 <span
-                  className={`font-extrabold px-2 py-0.5 rounded-full ${
+                  className={`font-extrabold px-2.5 py-0.5 rounded-full ${
                     activeCellDetail.status.badgeClass
-                  } ${isUrdu ? 'urdu-text text-xs' : 'text-[10px]'}`}
+                  } ${isUrdu ? 'urdu-text text-base !leading-normal' : 'text-[10px]'}`}
                 >
                   {isUrdu
                     ? activeCellDetail.status.shadeLabelUr
@@ -534,41 +677,53 @@ const ExamStdDevHeatmapTab = ({
 
           {/* Scrollable Body */}
           <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
-            {/* Status Headline Card */}
+            {/* Status Headline Card + Teacher Recommended Action Pill */}
             <div className={`p-4 rounded-2xl border ${activeCellDetail.status.modalCardClass}`}>
-              <div
-                className={`flex items-center gap-2 font-black ${
-                  isUrdu ? 'urdu-text text-base' : 'text-sm'
-                }`}
-              >
-                <i
-                  className={`fas ${
-                    activeCellDetail.status.showCautionIcon
-                      ? 'fa-triangle-exclamation'
-                      : activeCellDetail.status.code === 'GREEN'
-                        ? 'fa-circle-check'
-                        : activeCellDetail.status.code === 'RED'
-                          ? 'fa-circle-exclamation'
-                          : 'fa-scale-unbalanced'
-                  } shrink-0`}
-                />
-                <span>{activeActionPlan.headline}</span>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div
+                  className={`flex items-center gap-2 font-black ${
+                    isUrdu ? 'urdu-text text-xl !leading-relaxed' : 'text-sm'
+                  }`}
+                >
+                  <i
+                    className={`fas ${activeCellDetail.status.actionIcon || 'fa-circle-info'} shrink-0`}
+                  />
+                  <span>{activeActionPlan.headline}</span>
+                </div>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/15 font-extrabold border border-current/25 shrink-0 ${
+                    isUrdu ? 'urdu-text text-sm !leading-normal' : 'text-[11px]'
+                  }`}
+                >
+                  <i
+                    className={`fas ${activeCellDetail.status.actionIcon || 'fa-chalkboard-user'} text-[10px]`}
+                  />
+                  <span>
+                    {isUrdu
+                      ? activeCellDetail.status.teacherActionUr
+                      : activeCellDetail.status.teacherAction}
+                  </span>
+                </span>
               </div>
               <p
-                className={`font-medium mt-1.5 leading-relaxed ${
+                className={`font-medium mt-1.5 ${
                   activeCellDetail.status.modalMutedTextClass
-                } ${isUrdu ? 'urdu-text text-sm' : 'text-xs'}`}
+                } ${isUrdu ? 'urdu-text text-lg leading-[2.1]' : 'text-xs leading-relaxed'}`}
               >
                 {activeActionPlan.whatItReveals}
               </p>
             </div>
 
             {/* Compact Metrics Grid */}
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+            <div
+              className={`grid gap-2 text-center ${
+                isUrdu ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2 sm:grid-cols-4 lg:grid-cols-7'
+              }`}
+            >
               <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
                 <span
                   className={`font-bold text-dark-muted block ${
-                    isUrdu ? 'urdu-text text-[11px]' : 'text-[9px] uppercase'
+                    isUrdu ? 'urdu-text text-base !leading-normal' : 'text-[9px] uppercase'
                   }`}
                 >
                   {copy.modal.metrics.marksGap}
@@ -581,7 +736,7 @@ const ExamStdDevHeatmapTab = ({
               <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
                 <span
                   className={`font-bold text-dark-muted block ${
-                    isUrdu ? 'urdu-text text-[11px]' : 'text-[9px] uppercase'
+                    isUrdu ? 'urdu-text text-base !leading-normal' : 'text-[9px] uppercase'
                   }`}
                 >
                   {copy.modal.metrics.classAvg}
@@ -594,7 +749,7 @@ const ExamStdDevHeatmapTab = ({
               <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
                 <span
                   className={`font-bold text-dark-muted block ${
-                    isUrdu ? 'urdu-text text-[11px]' : 'text-[9px] uppercase'
+                    isUrdu ? 'urdu-text text-base !leading-normal' : 'text-[9px] uppercase'
                   }`}
                 >
                   {copy.modal.metrics.subjAvg}
@@ -607,7 +762,7 @@ const ExamStdDevHeatmapTab = ({
               <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
                 <span
                   className={`font-bold text-dark-muted block ${
-                    isUrdu ? 'urdu-text text-[11px]' : 'text-[9px] uppercase'
+                    isUrdu ? 'urdu-text text-base !leading-normal' : 'text-[9px] uppercase'
                   }`}
                 >
                   {copy.modal.metrics.meanMark}
@@ -626,7 +781,7 @@ const ExamStdDevHeatmapTab = ({
                 </div>
                 <span
                   className={`font-medium text-dark-muted ${
-                    isUrdu ? 'urdu-text text-[10px]' : 'text-[9px]'
+                    isUrdu ? 'urdu-text text-sm !leading-normal' : 'text-[9px]'
                   }`}
                 >
                   {copy.modal.metrics.meanSub}
@@ -635,7 +790,7 @@ const ExamStdDevHeatmapTab = ({
               <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
                 <span
                   className={`font-bold text-dark-muted block ${
-                    isUrdu ? 'urdu-text text-[11px]' : 'text-[9px] uppercase'
+                    isUrdu ? 'urdu-text text-base !leading-normal' : 'text-[9px] uppercase'
                   }`}
                 >
                   {copy.modal.metrics.range}
@@ -645,7 +800,7 @@ const ExamStdDevHeatmapTab = ({
                 </div>
                 <span
                   className={`font-medium text-dark-muted ${
-                    isUrdu ? 'urdu-text text-[10px]' : 'text-[9px]'
+                    isUrdu ? 'urdu-text text-sm !leading-normal' : 'text-[9px]'
                   }`}
                 >
                   {copy.modal.metrics.rangeSub}
@@ -654,7 +809,7 @@ const ExamStdDevHeatmapTab = ({
               <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70">
                 <span
                   className={`font-bold text-dark-muted block ${
-                    isUrdu ? 'urdu-text text-[11px]' : 'text-[9px] uppercase'
+                    isUrdu ? 'urdu-text text-base !leading-normal' : 'text-[9px] uppercase'
                   }`}
                 >
                   {copy.modal.metrics.below50}
@@ -669,10 +824,37 @@ const ExamStdDevHeatmapTab = ({
                 </div>
                 <span
                   className={`font-medium text-dark-muted ${
-                    isUrdu ? 'urdu-text text-[10px]' : 'text-[9px]'
+                    isUrdu ? 'urdu-text text-sm !leading-normal' : 'text-[9px]'
                   }`}
                 >
                   {copy.modal.metrics.students}
+                </span>
+              </div>
+              <div
+                className="bg-amber-50/70 rounded-xl p-2.5 border border-amber-200/80"
+                title={`Bottom ${activeCellDetail.bottomCount} of ${activeCellDetail.studentCount} present students (35%, max 15)`}
+              >
+                <span
+                  className={`font-bold text-amber-900 block ${
+                    isUrdu ? 'urdu-text text-base !leading-normal' : 'text-[9px] uppercase'
+                  }`}
+                >
+                  {copy.modal.metrics.bottomGroup}
+                </span>
+                <div
+                  dir="ltr"
+                  className={`text-base font-black mt-0.5 ${
+                    activeCellDetail.bottomAvg <= 50
+                      ? 'text-rose-700'
+                      : activeCellDetail.bottomAvg > 75
+                        ? 'text-emerald-700'
+                        : 'text-amber-900'
+                  }`}
+                >
+                  {activeCellDetail.bottomAvg ?? '—'}%
+                </div>
+                <span className="text-[9px] font-bold text-amber-800/80" dir="ltr">
+                  B.Avg ({activeCellDetail.bottomCount}/{activeCellDetail.studentCount})
                 </span>
               </div>
             </div>
@@ -697,12 +879,14 @@ const ExamStdDevHeatmapTab = ({
                       }`}
                     />
                     <div className={isUrdu ? 'urdu-text' : ''}>
-                      <div className={`font-black ${isUrdu ? 'text-sm' : 'text-xs'}`}>
+                      <div
+                        className={`font-black ${isUrdu ? 'text-lg leading-relaxed' : 'text-xs'}`}
+                      >
                         {note.title}
                       </div>
                       <p
                         className={`font-medium mt-0.5 opacity-90 ${
-                          isUrdu ? 'text-xs' : 'text-[11px]'
+                          isUrdu ? 'text-base leading-[2.1]' : 'text-[11px]'
                         }`}
                       >
                         {note.text}
@@ -717,7 +901,7 @@ const ExamStdDevHeatmapTab = ({
             <div className="space-y-2.5">
               <h4
                 className={`font-black text-dark-primary flex items-center gap-1.5 ${
-                  isUrdu ? 'urdu-text text-sm' : 'text-xs uppercase tracking-wider'
+                  isUrdu ? 'urdu-text text-lg !leading-relaxed' : 'text-xs uppercase tracking-wider'
                 }`}
               >
                 <i className="fas fa-list-check text-violet-600" />
@@ -736,22 +920,22 @@ const ExamStdDevHeatmapTab = ({
                       <div className="flex items-center gap-2 flex-wrap">
                         <span
                           className={`font-black text-dark-primary ${
-                            isUrdu ? 'text-sm' : 'text-xs'
+                            isUrdu ? 'text-lg leading-relaxed' : 'text-xs'
                           }`}
                         >
                           {step.title}
                         </span>
                         <span
-                          className={`font-bold px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 ${
-                            isUrdu ? 'text-xs' : 'text-[10px]'
+                          className={`font-bold px-2.5 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600 ${
+                            isUrdu ? 'text-sm leading-normal' : 'text-[10px]'
                           }`}
                         >
                           {step.owner}
                         </span>
                       </div>
                       <p
-                        className={`text-dark-muted mt-1 leading-relaxed ${
-                          isUrdu ? 'text-xs' : 'text-[11px]'
+                        className={`text-dark-muted mt-1 ${
+                          isUrdu ? 'text-base leading-[2.1]' : 'text-[11px] leading-relaxed'
                         }`}
                       >
                         {step.detail}
@@ -765,12 +949,14 @@ const ExamStdDevHeatmapTab = ({
             {/* Technical Formula Reference */}
             <div className="text-[11px] bg-slate-100 border border-slate-200 px-3 py-2 rounded-xl text-slate-600 flex items-center justify-between flex-wrap gap-2">
               <span>
-                <span className={isUrdu ? 'urdu-text text-xs' : ''}>{copy.modal.rulePrefix}</span>{' '}
+                <span className={isUrdu ? 'urdu-text text-base !leading-normal' : ''}>
+                  {copy.modal.rulePrefix}
+                </span>{' '}
                 <strong className="text-slate-800 font-mono" dir="ltr">
                   {activeCellDetail.status.ruleFormula}
                 </strong>
               </span>
-              <span className={isUrdu ? 'urdu-text text-xs' : ''}>
+              <span className={isUrdu ? 'urdu-text text-base !leading-normal' : ''}>
                 {copy.modal.evaluatedPrefix}{' '}
                 <strong className="text-slate-800 font-sans" dir="ltr">
                   {activeCellDetail.studentCount}
@@ -786,7 +972,7 @@ const ExamStdDevHeatmapTab = ({
               type="button"
               onClick={() => setActiveCellDetail(null)}
               className={`w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold hover:bg-slate-800 transition-all cursor-pointer ${
-                isUrdu ? 'urdu-text text-sm' : 'text-xs'
+                isUrdu ? 'urdu-text text-lg !leading-normal' : 'text-xs'
               }`}
             >
               {copy.modal.close}
@@ -821,7 +1007,7 @@ const ExamStdDevHeatmapTab = ({
         <div className="bg-white border border-light-border rounded-2xl p-4 shadow-2xs">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold text-dark-muted uppercase tracking-wider">
-              Moving Together (Green)
+              Passing &amp; Balanced (Green)
             </span>
             <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-600 flex items-center justify-center text-xs">
               <i className="fas fa-circle-check" />
@@ -835,9 +1021,9 @@ const ExamStdDevHeatmapTab = ({
                 : 0}
               % of cells
             </span>
-            {statusStats.greenLow > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold">
-                {statusStats.greenLow} low-avg
+            {statusStats.purple > 0 && (
+              <span className="px-1.5 py-0.5 rounded bg-[#3399FF] text-[#082F49] border border-[#1A7FE6] font-bold">
+                {statusStats.purple} re-teach
               </span>
             )}
           </div>
@@ -895,12 +1081,16 @@ const ExamStdDevHeatmapTab = ({
               <div className={isUrdu ? 'urdu-text' : ''}>
                 <h3
                   className={`font-black text-dark-primary ${
-                    isUrdu ? 'text-sm sm:text-base' : 'text-xs sm:text-sm'
+                    isUrdu ? 'text-lg sm:text-xl leading-relaxed' : 'text-xs sm:text-sm'
                   }`}
                 >
                   {copy.highlights.title}
                 </h3>
-                <p className={`text-dark-muted ${isUrdu ? 'text-xs' : 'text-[11px]'}`}>
+                <p
+                  className={`text-dark-muted ${
+                    isUrdu ? 'text-base leading-[2.0]' : 'text-[11px]'
+                  }`}
+                >
                   {copy.highlights.subtitle}
                 </p>
               </div>
@@ -914,7 +1104,7 @@ const ExamStdDevHeatmapTab = ({
               <div className="rounded-2xl border border-amber-300 bg-emerald-50/70 p-3.5 space-y-2">
                 <div
                   className={`flex items-center gap-2 font-black text-emerald-950 ${
-                    isUrdu ? 'urdu-text text-sm' : 'text-xs'
+                    isUrdu ? 'urdu-text text-lg !leading-relaxed' : 'text-xs'
                   }`}
                 >
                   <i className="fas fa-triangle-exclamation text-amber-600 shrink-0" />
@@ -923,8 +1113,8 @@ const ExamStdDevHeatmapTab = ({
                   </span>
                 </div>
                 <p
-                  className={`text-emerald-900/90 leading-snug ${
-                    isUrdu ? 'urdu-text text-xs' : 'text-[11px]'
+                  className={`text-emerald-900/90 ${
+                    isUrdu ? 'urdu-text text-base leading-[2.1]' : 'text-[11px] leading-snug'
                   }`}
                 >
                   {copy.highlights.reteachDesc}
@@ -941,7 +1131,11 @@ const ExamStdDevHeatmapTab = ({
                     </button>
                   ))}
                   {patterns.lowAvgGreenCells.length > 6 && (
-                    <span className="text-[10px] font-bold text-emerald-800 self-center">
+                    <span
+                      className={`font-bold text-emerald-800 self-center ${
+                        isUrdu ? 'urdu-text text-sm !leading-normal' : 'text-[10px]'
+                      }`}
+                    >
                       +{patterns.lowAvgGreenCells.length - 6} {copy.highlights.moreSuffix}
                     </span>
                   )}
@@ -954,7 +1148,7 @@ const ExamStdDevHeatmapTab = ({
               <div className="rounded-2xl border border-rose-200 bg-rose-50/60 p-3.5 space-y-2">
                 <div
                   className={`flex items-center gap-2 font-black text-rose-950 ${
-                    isUrdu ? 'urdu-text text-sm' : 'text-xs'
+                    isUrdu ? 'urdu-text text-lg !leading-relaxed' : 'text-xs'
                   }`}
                 >
                   <i className="fas fa-arrows-left-right text-rose-600 shrink-0" />
@@ -963,8 +1157,8 @@ const ExamStdDevHeatmapTab = ({
                   </span>
                 </div>
                 <p
-                  className={`text-rose-900/90 leading-snug ${
-                    isUrdu ? 'urdu-text text-xs' : 'text-[11px]'
+                  className={`text-rose-900/90 ${
+                    isUrdu ? 'urdu-text text-base leading-[2.1]' : 'text-[11px] leading-snug'
                   }`}
                 >
                   {copy.highlights.rowsDesc}
@@ -992,7 +1186,7 @@ const ExamStdDevHeatmapTab = ({
               <div className="rounded-2xl border border-rose-200 bg-orange-50/70 p-3.5 space-y-2">
                 <div
                   className={`flex items-center gap-2 font-black text-orange-950 ${
-                    isUrdu ? 'urdu-text text-sm' : 'text-xs'
+                    isUrdu ? 'urdu-text text-lg !leading-relaxed' : 'text-xs'
                   }`}
                 >
                   <i className="fas fa-arrows-up-down text-orange-600 shrink-0" />
@@ -1001,8 +1195,8 @@ const ExamStdDevHeatmapTab = ({
                   </span>
                 </div>
                 <p
-                  className={`text-orange-900/90 leading-snug ${
-                    isUrdu ? 'urdu-text text-xs' : 'text-[11px]'
+                  className={`text-orange-900/90 ${
+                    isUrdu ? 'urdu-text text-base leading-[2.1]' : 'text-[11px] leading-snug'
                   }`}
                 >
                   {copy.highlights.colsDesc}
@@ -1030,7 +1224,7 @@ const ExamStdDevHeatmapTab = ({
               <div className="rounded-2xl border border-rose-300 bg-rose-50/80 p-3.5 space-y-2">
                 <div
                   className={`flex items-center gap-2 font-black text-rose-950 ${
-                    isUrdu ? 'urdu-text text-sm' : 'text-xs'
+                    isUrdu ? 'urdu-text text-lg !leading-relaxed' : 'text-xs'
                   }`}
                 >
                   <i className="fas fa-circle-exclamation text-rose-700 shrink-0" />
@@ -1039,8 +1233,8 @@ const ExamStdDevHeatmapTab = ({
                   </span>
                 </div>
                 <p
-                  className={`text-rose-900/90 leading-snug ${
-                    isUrdu ? 'urdu-text text-xs' : 'text-[11px]'
+                  className={`text-rose-900/90 ${
+                    isUrdu ? 'urdu-text text-base leading-[2.1]' : 'text-[11px] leading-snug'
                   }`}
                 >
                   {copy.highlights.criticalDesc}
@@ -1057,7 +1251,11 @@ const ExamStdDevHeatmapTab = ({
                     </button>
                   ))}
                   {patterns.severeRedCells.length > 6 && (
-                    <span className="text-[10px] font-bold text-rose-800 self-center">
+                    <span
+                      className={`font-bold text-rose-800 self-center ${
+                        isUrdu ? 'urdu-text text-sm !leading-normal' : 'text-[10px]'
+                      }`}
+                    >
                       +{patterns.severeRedCells.length - 6} {copy.highlights.moreSuffix}
                     </span>
                   )}
@@ -1068,14 +1266,14 @@ const ExamStdDevHeatmapTab = ({
         </div>
       )}
 
-      {/* ── Standard Deviation Heatmap Matrix Section ── */}
+      {/* ── Deviation Heatmap Matrix Section ── */}
       <div className="bg-white border border-light-border rounded-3xl p-4 sm:p-6 shadow-xs space-y-4">
         {/* Header & Controls */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-100">
           <div>
             <h2 className="text-sm sm:text-base font-black text-dark-primary tracking-tight flex items-center gap-2 flex-wrap">
               <i className="fas fa-table-cells text-violet-600" />
-              <span>Standard Deviation Heatmap Matrix</span>
+              <span>Deviation Heatmap Matrix</span>
               {isTransposed && (
                 <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-lg bg-violet-100 text-violet-800 border border-violet-200">
                   Transposed
@@ -1102,7 +1300,7 @@ const ExamStdDevHeatmapTab = ({
               title="Open plain-language guide (English / Urdu) on how to read colors and take action"
             >
               <i className="fas fa-book-open-reader" />
-              <span className={isUrdu ? 'urdu-text !leading-none' : ''}>
+              <span className={isUrdu ? 'urdu-text text-base !leading-normal' : ''}>
                 {showActionGuide ? copy.guideButtonClose : copy.guideButtonOpen}
               </span>
             </button>
@@ -1119,6 +1317,20 @@ const ExamStdDevHeatmapTab = ({
                 className="w-3.5 h-3.5 rounded text-violet-600 focus:ring-violet-500 cursor-pointer"
               />
               <span className="text-[11px]">Show Avg %</span>
+            </label>
+
+            {/* Show Bottom 35% Avg (max 15) inside cells */}
+            <label
+              className="flex items-center gap-1.5 text-xs font-bold text-dark-primary bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 rounded-xl cursor-pointer hover:bg-slate-100 transition-colors shadow-2xs select-none"
+              title="Bottom 35% average of present students (max 15)"
+            >
+              <input
+                type="checkbox"
+                checked={showBottomAvgInCells}
+                onChange={(e) => setShowBottomAvgInCells(e.target.checked)}
+                className="w-3.5 h-3.5 rounded text-violet-600 focus:ring-violet-500 cursor-pointer"
+              />
+              <span className="text-[11px]">Show B.Avg</span>
             </label>
 
             {/* Transpose View Toggle */}
@@ -1170,15 +1382,15 @@ const ExamStdDevHeatmapTab = ({
               <div className={`flex-1 min-w-[220px] ${isUrdu ? 'urdu-text' : ''}`}>
                 <h3
                   className={`font-black text-indigo-950 flex items-center gap-2 ${
-                    isUrdu ? 'text-sm sm:text-base' : 'text-xs sm:text-sm'
+                    isUrdu ? 'text-lg sm:text-xl leading-relaxed' : 'text-xs sm:text-sm'
                   }`}
                 >
                   <i className="fas fa-lightbulb text-amber-500 shrink-0" />
                   <span>{copy.guideTitle}</span>
                 </h3>
                 <p
-                  className={`text-slate-700 mt-1 leading-relaxed ${
-                    isUrdu ? 'text-sm' : 'text-xs'
+                  className={`text-slate-700 mt-1 ${
+                    isUrdu ? 'text-lg leading-[2.1]' : 'text-xs leading-relaxed'
                   }`}
                 >
                   {copy.guideIntroPrefix} <strong>{copy.guideIntroHighlight}</strong>{' '}
@@ -1199,24 +1411,30 @@ const ExamStdDevHeatmapTab = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              {/* Green */}
               <div
-                className={`bg-white rounded-xl p-3 border border-emerald-200 space-y-1.5 ${
+                className={`bg-white rounded-xl p-3.5 border border-[#86EFAC] space-y-2 ${
                   isUrdu ? 'urdu-text' : ''
                 }`}
               >
-                <div
-                  className={`font-black text-emerald-900 flex items-center gap-1.5 ${
-                    isUrdu ? 'text-sm' : 'text-xs'
-                  }`}
-                >
-                  <span className="w-3 h-3 rounded bg-emerald-700 inline-block shrink-0" />
-                  <span className="w-3 h-3 rounded bg-emerald-500 inline-block shrink-0" />
-                  <span className="w-3 h-3 rounded bg-emerald-200 ring-1 ring-amber-500 inline-block shrink-0" />
-                  <span>{copy.cards.green.title}</span>
+                <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                  <div
+                    className={`font-black text-[#166534] flex items-center gap-1.5 ${
+                      isUrdu ? 'text-lg leading-relaxed' : 'text-xs'
+                    }`}
+                  >
+                    <span className="w-3 h-3 rounded bg-[#008000] inline-block shrink-0" />
+                    <span className="w-3 h-3 rounded bg-[#00B050] inline-block shrink-0" />
+                    <span className="w-3 h-3 rounded bg-[#92D050] inline-block shrink-0" />
+                    <span>{copy.cards.green.title}</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#008000] text-white">
+                    {copy.cards.green.actionBadge}
+                  </span>
                 </div>
                 <div
-                  className={`text-slate-600 leading-relaxed space-y-1 ${
-                    isUrdu ? 'text-xs' : 'text-[11px]'
+                  className={`text-slate-600 space-y-1.5 ${
+                    isUrdu ? 'text-base leading-[2.1]' : 'text-[11px] leading-relaxed'
                   }`}
                 >
                   {copy.cards.green.bullets.map((b, i) => (
@@ -1227,107 +1445,124 @@ const ExamStdDevHeatmapTab = ({
                 </div>
               </div>
 
+              {/* Amber */}
               <div
-                className={`bg-white rounded-xl p-3 border border-rose-200 space-y-1.5 ${
+                className={`bg-white rounded-xl p-3.5 border border-[#FCD34D] space-y-2 ${
                   isUrdu ? 'urdu-text' : ''
                 }`}
               >
-                <div
-                  className={`font-black text-rose-900 flex items-center gap-1.5 ${
-                    isUrdu ? 'text-sm' : 'text-xs'
-                  }`}
-                >
-                  <span className="w-3 h-3 rounded bg-rose-600 inline-block shrink-0" />
-                  <span className="w-3 h-3 rounded bg-rose-800 inline-block shrink-0" />
-                  <span>{copy.cards.red.title}</span>
+                <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                  <div
+                    className={`font-black text-[#92400E] flex items-center gap-1.5 ${
+                      isUrdu ? 'text-lg leading-relaxed' : 'text-xs'
+                    }`}
+                  >
+                    <span className="w-3 h-3 rounded bg-[#FFC000] border border-[#D9A300] inline-block shrink-0" />
+                    <span>{copy.cards.amber.title}</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFC000] text-[#422006]">
+                    {copy.cards.amber.actionBadge}
+                  </span>
                 </div>
                 <p
-                  className={`text-slate-600 leading-relaxed ${
-                    isUrdu ? 'text-xs' : 'text-[11px]'
-                  }`}
-                >
-                  {copy.cards.red.body}
-                </p>
-                <p
-                  className={`text-slate-700 leading-relaxed ${
-                    isUrdu ? 'text-xs' : 'text-[11px]'
-                  }`}
-                >
-                  <strong>{copy.cards.red.actionLead}</strong> {copy.cards.red.actionText}
-                </p>
-              </div>
-
-              <div
-                className={`bg-white rounded-xl p-3 border border-amber-200 space-y-1.5 ${
-                  isUrdu ? 'urdu-text' : ''
-                }`}
-              >
-                <div
-                  className={`font-black text-amber-900 flex items-center gap-1.5 ${
-                    isUrdu ? 'text-sm' : 'text-xs'
-                  }`}
-                >
-                  <span className="w-3 h-3 rounded bg-amber-500 inline-block shrink-0" />
-                  <span className="w-3 h-3 rounded bg-amber-700 inline-block shrink-0" />
-                  <span>{copy.cards.amber.title}</span>
-                </div>
-                <p
-                  className={`text-slate-600 leading-relaxed ${
-                    isUrdu ? 'text-xs' : 'text-[11px]'
+                  className={`text-slate-600 ${
+                    isUrdu ? 'text-base leading-[2.1]' : 'text-[11px] leading-relaxed'
                   }`}
                 >
                   {copy.cards.amber.body}
                 </p>
                 <p
-                  className={`text-slate-700 leading-relaxed ${
-                    isUrdu ? 'text-xs' : 'text-[11px]'
+                  className={`text-slate-700 ${
+                    isUrdu ? 'text-base leading-[2.1]' : 'text-[11px] leading-relaxed'
                   }`}
                 >
                   <strong>{copy.cards.amber.actionLead}</strong> {copy.cards.amber.actionText}
                 </p>
               </div>
 
+              {/* Red */}
               <div
-                className={`bg-white rounded-xl p-3 border border-blue-200 space-y-1.5 ${
+                className={`bg-white rounded-xl p-3.5 border border-[#FCA5A5] space-y-2 ${
                   isUrdu ? 'urdu-text' : ''
                 }`}
               >
-                <div
-                  className={`font-black text-blue-900 flex items-center gap-1.5 ${
-                    isUrdu ? 'text-sm' : 'text-xs'
-                  }`}
-                >
-                  <span className="w-3 h-3 rounded bg-blue-500 inline-block shrink-0" />
-                  <span className="w-3 h-3 rounded bg-blue-700 inline-block shrink-0" />
-                  <span>{copy.cards.blue.title}</span>
+                <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                  <div
+                    className={`font-black text-[#7F1D1D] flex items-center gap-1.5 ${
+                      isUrdu ? 'text-lg leading-relaxed' : 'text-xs'
+                    }`}
+                  >
+                    <span className="w-3 h-3 rounded bg-[#FF9999] inline-block shrink-0" />
+                    <span className="w-3 h-3 rounded bg-[#FF0000] inline-block shrink-0" />
+                    <span className="w-3 h-3 rounded bg-[#C00000] inline-block shrink-0" />
+                    <span>{copy.cards.red.title}</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#C00000] text-white">
+                    {copy.cards.red.actionBadge}
+                  </span>
                 </div>
                 <p
-                  className={`text-slate-600 leading-relaxed ${
-                    isUrdu ? 'text-xs' : 'text-[11px]'
+                  className={`text-slate-600 ${
+                    isUrdu ? 'text-base leading-[2.1]' : 'text-[11px] leading-relaxed'
                   }`}
                 >
-                  {copy.cards.blue.body}
+                  {copy.cards.red.body}
                 </p>
                 <p
-                  className={`text-slate-700 leading-relaxed ${
-                    isUrdu ? 'text-xs' : 'text-[11px]'
+                  className={`text-slate-700 ${
+                    isUrdu ? 'text-base leading-[2.1]' : 'text-[11px] leading-relaxed'
                   }`}
                 >
-                  <strong>{copy.cards.blue.actionLead}</strong> {copy.cards.blue.actionText}
+                  <strong>{copy.cards.red.actionLead}</strong> {copy.cards.red.actionText}
+                </p>
+              </div>
+
+              {/* Purple */}
+              <div
+                className={`bg-white rounded-xl p-3.5 border border-[#C4B5FD] space-y-2 ${
+                  isUrdu ? 'urdu-text' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                  <div
+                    className={`font-black text-[#5B21B6] flex items-center gap-1.5 ${
+                      isUrdu ? 'text-lg leading-relaxed' : 'text-xs'
+                    }`}
+                  >
+                    <span className="w-3 h-3 rounded bg-[#3399FF] border border-[#1A7FE6] inline-block shrink-0" />
+                    <span>{copy.cards.purple.title}</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#3399FF] text-[#082F49]">
+                    {copy.cards.purple.actionBadge}
+                  </span>
+                </div>
+                <p
+                  className={`text-slate-600 ${
+                    isUrdu ? 'text-base leading-[2.1]' : 'text-[11px] leading-relaxed'
+                  }`}
+                >
+                  {copy.cards.purple.body}
+                </p>
+                <p
+                  className={`text-slate-700 ${
+                    isUrdu ? 'text-base leading-[2.1]' : 'text-[11px] leading-relaxed'
+                  }`}
+                >
+                  <strong>{copy.cards.purple.actionLead}</strong> {copy.cards.purple.actionText}
                 </p>
               </div>
             </div>
 
             {/* Row & Column Pattern Quick Cheat Sheet */}
             <div
-              className={`bg-white rounded-xl border border-indigo-100 p-3 grid grid-cols-1 md:grid-cols-2 gap-2.5 text-slate-700 ${
-                isUrdu ? 'urdu-text text-xs' : 'text-[11px]'
+              className={`bg-white rounded-xl border border-indigo-100 p-3.5 grid grid-cols-1 md:grid-cols-2 gap-3 text-slate-700 ${
+                isUrdu ? 'urdu-text text-base leading-[2.1]' : 'text-[11px]'
               }`}
             >
               <div className="flex items-start gap-2">
                 <span
-                  className={`px-1.5 py-0.5 rounded bg-rose-700 text-white font-black shrink-0 mt-0.5 ${
-                    isUrdu ? 'text-[11px]' : 'text-[9px] uppercase'
+                  className={`px-2 py-0.5 rounded bg-rose-700 text-white font-black shrink-0 mt-0.5 ${
+                    isUrdu ? 'text-sm leading-normal' : 'text-[9px] uppercase'
                   }`}
                 >
                   {copy.patterns.rowTag}
@@ -1338,8 +1573,8 @@ const ExamStdDevHeatmapTab = ({
               </div>
               <div className="flex items-start gap-2">
                 <span
-                  className={`px-1.5 py-0.5 rounded bg-rose-700 text-white font-black shrink-0 mt-0.5 ${
-                    isUrdu ? 'text-[11px]' : 'text-[9px] uppercase'
+                  className={`px-2 py-0.5 rounded bg-rose-700 text-white font-black shrink-0 mt-0.5 ${
+                    isUrdu ? 'text-sm leading-normal' : 'text-[9px] uppercase'
                   }`}
                 >
                   {copy.patterns.colTag}
@@ -1352,114 +1587,164 @@ const ExamStdDevHeatmapTab = ({
           </div>
         )}
 
-        {/* ── Status & Shade Legend ── */}
+        {/* ── Peer Group Filter Strip ── */}
+        {peerResolution.hasConfiguredGroups ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-violet-50/60 border border-violet-200/70 rounded-2xl">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-black text-violet-900 mr-1 flex items-center gap-1">
+                <i className="fas fa-layer-group text-violet-600" />
+                Peer Group:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedPeerGroupId('all')}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer border ${
+                  selectedPeerGroupId === 'all'
+                    ? 'bg-violet-600 text-white border-violet-700 shadow-2xs'
+                    : 'bg-white text-slate-700 border-slate-200 hover:border-violet-300'
+                }`}
+              >
+                All Groups
+              </button>
+              {peerResolution.groups.map((grp) => (
+                <button
+                  key={grp.id}
+                  type="button"
+                  onClick={() => setSelectedPeerGroupId(String(grp.id))}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer border ${
+                    String(selectedPeerGroupId) === String(grp.id)
+                      ? 'bg-violet-600 text-white border-violet-700 shadow-2xs'
+                      : 'bg-white text-slate-700 border-slate-200 hover:border-violet-300'
+                  }`}
+                >
+                  {grp.name} ({grp.classIds.length})
+                </button>
+              ))}
+              {ungroupedClassCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedPeerGroupId('ungrouped')}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer border ${
+                    selectedPeerGroupId === 'ungrouped'
+                      ? 'bg-slate-700 text-white border-slate-800'
+                      : 'bg-white text-slate-500 border-slate-200 hover:text-slate-700'
+                  }`}
+                >
+                  Ungrouped ({ungroupedClassCount})
+                </button>
+              )}
+            </div>
+            <span className="text-[10px] font-bold text-violet-800">
+              {peerResolution.isOverride ? 'Exam Override active' : 'Using Default Peer Groups'} ·
+              C1 scoped per peer group
+            </span>
+          </div>
+        ) : (
+          onOpenPeerGroups && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-amber-50/70 border border-amber-200/80 rounded-2xl text-[11px]">
+              <span className="font-semibold text-amber-950">
+                <i className="fas fa-layer-group text-amber-600 mr-1.5" />
+                No Peer Groups configured yet — C1 is currently comparing all classes together.
+              </span>
+              <button
+                type="button"
+                onClick={onOpenPeerGroups}
+                className="px-2.5 py-1 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-700 transition-colors cursor-pointer"
+              >
+                Configure Default Peer Groups
+              </button>
+            </div>
+          )
+        )}
+
+        {/* ── 4-Family Pastel Legend with Teacher Action Indicators ── */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 p-3 bg-slate-50/80 border border-slate-200/70 rounded-2xl">
-          {/* Green Shades */}
-          <div className="flex items-start gap-2.5">
+          {/* Green */}
+          <div className="flex items-start gap-2">
             <div className="flex flex-col gap-1 shrink-0 pt-0.5">
+              <span className="w-4 h-2.5 rounded-sm bg-[#008000]" title="Mastery (≥75%)" />
               <span
-                className="w-4 h-2.5 rounded-sm bg-emerald-700 shadow-2xs"
-                title="High Avg (>75%)"
+                className="w-4 h-2.5 rounded-sm bg-[#00B050]"
+                title="Strong, some spread (≥75%)"
               />
               <span
-                className="w-4 h-2.5 rounded-sm bg-emerald-500 shadow-2xs"
-                title="Satisfactory (51-75%)"
-              />
-              <span
-                className="w-4 h-2.5 rounded-sm bg-emerald-200 ring-1 ring-amber-500 shadow-2xs"
-                title="Low Avg (<=50%) — Re-teach"
+                className="w-4 h-2.5 rounded-sm bg-[#92D050]"
+                title="Steady pass (50–74.9%)"
               />
             </div>
             <div>
-              <div className="text-xs font-black text-emerald-950 flex items-center gap-1.5 flex-wrap">
+              <div className="text-xs font-black text-[#008000] flex items-center gap-1.5 flex-wrap">
                 <span>Green</span>
-                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.2 rounded">
-                  Moving Together
+                <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-[#008000] text-white">
+                  Continue / Enrich
                 </span>
               </div>
               <p className="text-[10px] text-slate-600 leading-tight mt-0.5">
-                <strong>Dark</strong> &gt;75% · <strong>Mid</strong> 51–75% ·{' '}
-                <strong className="text-amber-700">Pale+Ring</strong> ≤50% (Re-teach)
-              </p>
-              <p className="text-[9px] text-dark-muted font-mono mt-0.5">
-                (A1 ≤ B1 &amp; A1 ≤ C1){allowThresholdOverride ? ' OR A1 ≤ 5.0' : ''}
+                <strong>Mastery</strong> · <strong>Strong</strong> · <strong>Steady pass</strong>
               </p>
             </div>
           </div>
 
-          {/* Red Shades */}
-          <div className="flex items-start gap-2.5">
+          {/* Amber */}
+          <div className="flex items-start gap-2">
             <div className="flex flex-col gap-1 shrink-0 pt-0.5">
-              <span className="w-4 h-3.5 rounded-sm bg-rose-600 shadow-2xs" title="High Gap" />
               <span
-                className="w-4 h-3.5 rounded-sm bg-rose-800 shadow-2xs"
-                title="Critical Gap (A1>=20 or Avg<=50%)"
+                className="w-4 h-4 rounded-sm bg-[#FFC000] border border-[#D9A300]"
+                title="Uneven / Top-heavy split"
               />
             </div>
             <div>
-              <div className="text-xs font-black text-rose-950 flex items-center gap-1.5 flex-wrap">
-                <span>Red</span>
-                <span className="text-[10px] font-bold text-rose-700 bg-rose-100 px-1.5 py-0.2 rounded">
-                  Wide Gap
-                </span>
-              </div>
-              <p className="text-[10px] text-slate-600 leading-tight mt-0.5">
-                <strong>Red</strong> High gap · <strong>Dark Red</strong> Critical (Gap ≥20 or Avg
-                ≤50%)
-              </p>
-              <p className="text-[9px] text-dark-muted font-mono mt-0.5">A1 ≥ B1 &amp; A1 ≥ C1</p>
-            </div>
-          </div>
-
-          {/* Amber Shades */}
-          <div className="flex items-start gap-2.5">
-            <div className="flex flex-col gap-1 shrink-0 pt-0.5">
-              <span
-                className="w-4 h-3.5 rounded-sm bg-amber-500 shadow-2xs"
-                title="Subject Disparity"
-              />
-              <span
-                className="w-4 h-3.5 rounded-sm bg-amber-700 shadow-2xs"
-                title="Subject Disparity + Low Avg"
-              />
-            </div>
-            <div>
-              <div className="text-xs font-black text-amber-950 flex items-center gap-1.5 flex-wrap">
+              <div className="text-xs font-black text-[#92400E] flex items-center gap-1.5 flex-wrap">
                 <span>Amber</span>
-                <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.2 rounded">
-                  Subject Gap
+                <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-[#FFC000] text-[#422006]">
+                  Monitor / Support
                 </span>
               </div>
               <p className="text-[10px] text-slate-600 leading-tight mt-0.5">
-                Wider gap than other classes · <strong>Dark</strong> if Avg ≤50%
+                <strong>Uneven</strong> (50–74.9%) · <strong>Top-heavy split</strong> (≥75%)
               </p>
-              <p className="text-[9px] text-dark-muted font-mono mt-0.5">A1 ≤ B1 &amp; A1 ≥ C1</p>
             </div>
           </div>
 
-          {/* Blue Shades */}
-          <div className="flex items-start gap-2.5">
+          {/* Red */}
+          <div className="flex items-start gap-2">
             <div className="flex flex-col gap-1 shrink-0 pt-0.5">
-              <span
-                className="w-4 h-3.5 rounded-sm bg-blue-500 shadow-2xs"
-                title="Tougher Subject Institution-Wide"
-              />
-              <span
-                className="w-4 h-3.5 rounded-sm bg-blue-700 shadow-2xs"
-                title="Tough Subject + Low Avg"
-              />
+              <span className="w-4 h-2.5 rounded-sm bg-[#FF9999]" title="High-risk gap" />
+              <span className="w-4 h-2.5 rounded-sm bg-[#FF0000]" title="Failing" />
+              <span className="w-4 h-2.5 rounded-sm bg-[#C00000]" title="Critical" />
             </div>
             <div>
-              <div className="text-xs font-black text-blue-950 flex items-center gap-1.5 flex-wrap">
-                <span>Blue</span>
-                <span className="text-[10px] font-bold text-blue-800 bg-blue-100 px-1.5 py-0.2 rounded">
-                  Tough Subject
+              <div className="text-xs font-black text-[#C00000] flex items-center gap-1.5 flex-wrap">
+                <span>Red</span>
+                <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-[#C00000] text-white">
+                  Remedial teaching
                 </span>
               </div>
               <p className="text-[10px] text-slate-600 leading-tight mt-0.5">
-                institution-wide spread, class OK · <strong>Dark</strong> if Avg ≤50%
+                <strong>High-risk gap</strong> · <strong>Failing</strong> ·{' '}
+                <strong>Critical</strong>
               </p>
-              <p className="text-[9px] text-dark-muted font-mono mt-0.5">A1 ≥ B1 &amp; A1 ≤ C1</p>
+            </div>
+          </div>
+
+          {/* Whole-class re-teach (Blue) */}
+          <div className="flex items-start gap-2">
+            <div className="flex flex-col gap-1 shrink-0 pt-0.5">
+              <span
+                className="w-4 h-4 rounded-sm bg-[#3399FF] border border-[#1A7FE6]"
+                title="Whole-class re-teach"
+              />
+            </div>
+            <div>
+              <div className="text-xs font-black text-[#0369A1] flex items-center gap-1.5 flex-wrap">
+                <span>Blue · Re-teach</span>
+                <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded-full bg-[#3399FF] text-[#082F49]">
+                  Whole-class re-teach
+                </span>
+              </div>
+              <p className="text-[10px] text-slate-600 leading-tight mt-0.5">
+                <strong>Avg &lt;50% + Tight gap</strong> — re-teach entire class
+              </p>
             </div>
           </div>
         </div>
@@ -1649,13 +1934,14 @@ const ExamStdDevHeatmapTab = ({
                       {targetSubjects.map((sub) => {
                         const key = `${cls.id}_${sub.id}`;
                         const cell = matrixData.cells[key];
-                        const C1 = matrixData.subjectStdDevs[String(sub.id)];
+                        const C1 = matrixData.getSubjectC1(cls.id, sub.id);
                         const status = evaluateStdDevStatus(
                           cell?.A1,
                           B1,
                           C1,
                           allowThresholdOverride,
-                          cell?.meanMark
+                          cell?.meanMark,
+                          cell?.bottomAvg
                         );
 
                         return (
@@ -1672,20 +1958,25 @@ const ExamStdDevHeatmapTab = ({
                                     {cell.A1}
                                   </span>
                                   {status.showCautionIcon && (
-                                    <i
-                                      className={`fas fa-triangle-exclamation text-[10px] ${
-                                        status.shade === 'green-low'
-                                          ? 'text-amber-700'
-                                          : 'text-white/90'
-                                      }`}
-                                    />
+                                    <i className="fas fa-triangle-exclamation text-[10px] opacity-80" />
                                   )}
                                 </div>
+                                <span className="text-[9px] font-extrabold uppercase tracking-tight opacity-90 mt-0.5">
+                                  {status.cellTag}
+                                </span>
                                 {showMeanInCells && cell.meanMark !== null && (
                                   <span
                                     className={`text-[10px] font-bold mt-0.5 ${status.subTextClass}`}
                                   >
                                     Avg {cell.meanMark}%
+                                  </span>
+                                )}
+                                {showBottomAvgInCells && cell.bottomAvg !== null && (
+                                  <span
+                                    className={`text-[9px] font-bold leading-tight ${status.subTextClass}`}
+                                    title={`Bottom ${cell.bottomCount} of ${cell.studentCount} present students (35%, max 15)`}
+                                  >
+                                    B.Avg {cell.bottomAvg}%
                                   </span>
                                 )}
                               </div>
@@ -1874,12 +2165,14 @@ const ExamStdDevHeatmapTab = ({
                         const key = `${cls.id}_${sub.id}`;
                         const cell = matrixData.cells[key];
                         const B1 = matrixData.classStdDevs[String(cls.id)];
+                        const peerC1 = matrixData.getSubjectC1(cls.id, sub.id);
                         const status = evaluateStdDevStatus(
                           cell?.A1,
                           B1,
-                          C1,
+                          peerC1,
                           allowThresholdOverride,
-                          cell?.meanMark
+                          cell?.meanMark,
+                          cell?.bottomAvg
                         );
 
                         return (
@@ -1896,20 +2189,25 @@ const ExamStdDevHeatmapTab = ({
                                     {cell.A1}
                                   </span>
                                   {status.showCautionIcon && (
-                                    <i
-                                      className={`fas fa-triangle-exclamation text-[10px] ${
-                                        status.shade === 'green-low'
-                                          ? 'text-amber-700'
-                                          : 'text-white/90'
-                                      }`}
-                                    />
+                                    <i className="fas fa-triangle-exclamation text-[10px] opacity-80" />
                                   )}
                                 </div>
+                                <span className="text-[9px] font-extrabold uppercase tracking-tight opacity-90 mt-0.5">
+                                  {status.cellTag}
+                                </span>
                                 {showMeanInCells && cell.meanMark !== null && (
                                   <span
                                     className={`text-[10px] font-bold mt-0.5 ${status.subTextClass}`}
                                   >
                                     Avg {cell.meanMark}%
+                                  </span>
+                                )}
+                                {showBottomAvgInCells && cell.bottomAvg !== null && (
+                                  <span
+                                    className={`text-[9px] font-bold leading-tight ${status.subTextClass}`}
+                                    title={`Bottom ${cell.bottomCount} of ${cell.studentCount} present students (35%, max 15)`}
+                                  >
+                                    B.Avg {cell.bottomAvg}%
                                   </span>
                                 )}
                               </div>

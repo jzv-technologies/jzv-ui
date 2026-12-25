@@ -11,6 +11,352 @@ import {
   Legend,
 } from 'recharts';
 import { supabase } from '../../../utils/supabase';
+import MultiSelectDropdown from '../../MultiSelectDropdown';
+import { evaluateStdDevStatus, computeBottomGroupStats } from './stdDevActionPlan';
+import { resolvePeerGroupsForSchedule } from './peerGroupUtils';
+
+/**
+ * Determine chronological timestamp for comparing two exam schedules.
+ * Prefers start_date, then end_date, then falls back to numeric id.
+ */
+const getScheduleOrderValue = (sched) => {
+  if (!sched) return 0;
+  const dateStr = sched.start_date || sched.end_date;
+  if (dateStr) {
+    const t = new Date(dateStr).getTime();
+    if (!Number.isNaN(t)) return t;
+  }
+  return Number(sched.id) || 0;
+};
+
+/**
+ * Return true if candidate schedule is chronologically newer than reference schedule.
+ */
+const isScheduleNewer = (candidate, reference) => {
+  const cVal = getScheduleOrderValue(candidate);
+  const rVal = getScheduleOrderValue(reference);
+  if (cVal !== rVal) return cVal > rVal;
+  return Number(candidate?.id || 0) > Number(reference?.id || 0);
+};
+
+/**
+ * Compute full Deviation Heatmap metrics (cells A1 + meanMark + bottomAvg, class B1, peer-scoped C1)
+ * for a single exam schedule. Strictly excludes absent students.
+ */
+const computeScheduleMatrix = (
+  resultsList,
+  entriesList,
+  allClasses,
+  targetClasses,
+  targetSubjects,
+  peerResolution
+) => {
+  const resIndex = {};
+  (resultsList || []).forEach((r) => {
+    resIndex[`${r.class_id}_${r.subject_id}`] = r;
+  });
+
+  const calcCell = (clsId, subId) => {
+    const res = resIndex[`${clsId}_${subId}`];
+    if (!res) return { A1: null, meanMark: null, studentCount: 0, bottomAvg: null, bottomCount: 0 };
+
+    const maxMarks = Number(res.max_marks) || 100;
+    const matching = (entriesList || []).filter(
+      (e) => String(e.result_id) === String(res.id) && !e.is_absent && e.marks_obtained !== null
+    );
+    if (matching.length === 0) {
+      return { A1: null, meanMark: null, studentCount: 0, bottomAvg: null, bottomCount: 0 };
+    }
+
+    const pcts = matching.map((e) =>
+      Math.max(0, Math.min(100, (Number(e.marks_obtained) / maxMarks) * 100))
+    );
+    const count = pcts.length;
+    const mean = pcts.reduce((a, b) => a + b, 0) / count;
+    let stdDev = 0;
+    if (count > 1) {
+      const variance = pcts.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / count;
+      stdDev = Math.sqrt(variance);
+    }
+
+    const A1 = Math.round(stdDev * 10) / 10;
+    const meanMark = Math.round(mean * 10) / 10;
+    const { bottomAvg, bottomCount } = computeBottomGroupStats(pcts);
+    return { A1, meanMark, studentCount: count, bottomAvg, bottomCount };
+  };
+
+  const cells = {};
+  const classValues = {};
+  const subjectValues = {};
+
+  targetClasses.forEach((cls) => {
+    classValues[String(cls.id)] = [];
+  });
+  targetSubjects.forEach((sub) => {
+    subjectValues[String(sub.id)] = [];
+  });
+
+  targetClasses.forEach((cls) => {
+    targetSubjects.forEach((sub) => {
+      const key = `${cls.id}_${sub.id}`;
+      const cell = calcCell(cls.id, sub.id);
+      cells[key] = cell;
+      if (cell.A1 !== null) {
+        classValues[String(cls.id)].push(cell.A1);
+        subjectValues[String(sub.id)].push(cell.A1);
+      }
+    });
+  });
+
+  const classStdDevs = {};
+  targetClasses.forEach((cls) => {
+    const arr = classValues[String(cls.id)] || [];
+    classStdDevs[String(cls.id)] =
+      arr.length > 0 ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : null;
+  });
+
+  const subjectStdDevs = {};
+  targetSubjects.forEach((sub) => {
+    const arr = subjectValues[String(sub.id)] || [];
+    subjectStdDevs[String(sub.id)] =
+      arr.length > 0 ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : null;
+  });
+
+  // Peer-group-scoped C1 across all classes in each Peer Group
+  const peerSubjectValues = {};
+  if (peerResolution?.hasConfiguredGroups) {
+    (allClasses || targetClasses).forEach((cls) => {
+      const grpId = peerResolution.classToGroupMap[String(cls.id)]?.id || 'ungrouped';
+      targetSubjects.forEach((sub) => {
+        const key = `${cls.id}_${sub.id}`;
+        const cellA1 = cells[key]?.A1 ?? calcCell(cls.id, sub.id).A1;
+        if (cellA1 !== null) {
+          const pKey = `${grpId}_${sub.id}`;
+          if (!peerSubjectValues[pKey]) peerSubjectValues[pKey] = [];
+          peerSubjectValues[pKey].push(cellA1);
+        }
+      });
+    });
+  }
+
+  const peerSubjectStdDevs = {};
+  Object.entries(peerSubjectValues).forEach(([pKey, arr]) => {
+    peerSubjectStdDevs[pKey] =
+      arr.length > 0 ? Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10 : null;
+  });
+
+  const getSubjectC1 = (clsId, subId) => {
+    if (peerResolution?.hasConfiguredGroups) {
+      const grpId = peerResolution.classToGroupMap[String(clsId)]?.id || 'ungrouped';
+      const val = peerSubjectStdDevs[`${grpId}_${subId}`];
+      if (val !== undefined && val !== null) return val;
+    }
+    return subjectStdDevs[String(subId)] ?? null;
+  };
+
+  return { cells, classStdDevs, subjectStdDevs, getSubjectC1 };
+};
+
+/**
+ * Exact 3 x 3 Pastel Classification Badges & Health Ranks (4 color families, Blue removed).
+ */
+const SHADE_META = {
+  'green-mastery': {
+    short: 'Mastery',
+    rank: 6.0,
+    pillClass: 'bg-[#008000] text-white border-[#006400]',
+  },
+  'green-strong-spread': {
+    short: 'Strong, some spread',
+    rank: 5.2,
+    pillClass: 'bg-[#00B050] text-[#052E16] border-[#008F40]',
+  },
+  'green-steady': {
+    short: 'Steady pass',
+    rank: 4.5,
+    pillClass: 'bg-[#92D050] text-[#1A2E05] border-[#7AB838]',
+  },
+  'amber-top-heavy': {
+    short: 'Top-heavy split',
+    rank: 3.4,
+    pillClass: 'bg-[#FFC000] text-[#422006] border-[#D9A300]',
+  },
+  'amber-uneven': {
+    short: 'Uneven',
+    rank: 3.0,
+    pillClass: 'bg-[#FFC000] text-[#422006] border-[#D9A300]',
+  },
+  'red-high-risk': {
+    short: 'High-risk gap',
+    rank: 1.5,
+    pillClass: 'bg-[#FF9999] text-[#7F1D1D] border-[#F27979]',
+  },
+  'purple-reteach': {
+    short: 'Whole-class re-teach',
+    rank: 1.2,
+    pillClass: 'bg-[#3399FF] text-[#082F49] border-[#1A7FE6]',
+  },
+  'red-failing': {
+    short: 'Failing',
+    rank: 0.7,
+    pillClass: 'bg-[#FF0000] text-white border-[#CC0000]',
+  },
+  'red-critical': {
+    short: 'Critical',
+    rank: 0.0,
+    pillClass: 'bg-[#C00000] text-white border-[#990000]',
+  },
+  neutral: {
+    short: 'No Data',
+    rank: null,
+    pillClass: 'bg-slate-100 text-slate-500 border-slate-200',
+  },
+};
+
+const getShadeMeta = (status) => SHADE_META[status?.shade] || SHADE_META.neutral;
+
+/**
+ * Articulate what happened between Previous and Current exam for a Class x Subject pair.
+ * Never labels a pair as "improved" when its current status is still Red / Dark Red —
+ * uses "easing" ("Easing · Still Red") instead when spread/average moved favorably.
+ */
+const describeTransition = (prevStatus, currStatus, gapDelta, meanDelta, bottomDelta) => {
+  if (!prevStatus || prevStatus.code === 'NONE' || !currStatus || currStatus.code === 'NONE') {
+    return {
+      direction: 'incomplete',
+      indicatorChanged: false,
+      rankDelta: null,
+      summary: 'Missing data in one exam.',
+    };
+  }
+
+  const prevMeta = getShadeMeta(prevStatus);
+  const currMeta = getShadeMeta(currStatus);
+  const indicatorChanged = prevStatus.shade !== currStatus.shade;
+  const rankDelta = Math.round((currMeta.rank - prevMeta.rank) * 10) / 10;
+  const isStillRed = currStatus.code === 'RED' || currStatus.code === 'PURPLE';
+
+  // Detect meaningful score drops even if relative indicator color moved upward (e.g., Amber -> Green)
+  const scoresDroppedSignificantly =
+    (meanDelta !== null && meanDelta <= -5) ||
+    (meanDelta !== null && meanDelta <= -3 && bottomDelta !== null && bottomDelta <= -3) ||
+    (gapDelta !== null &&
+      gapDelta >= 0 &&
+      meanDelta !== null &&
+      meanDelta < -2 &&
+      (bottomDelta === null || bottomDelta < -2));
+
+  // Raw movement trend before guardrails
+  let rawMove = 'same';
+  if (rankDelta > 0) rawMove = 'up';
+  else if (rankDelta < 0) rawMove = 'down';
+  else if (gapDelta !== null && meanDelta !== null) {
+    if (gapDelta < -0.5 && meanDelta >= 0) rawMove = 'up';
+    else if (gapDelta > 0.5 && meanDelta <= 0) rawMove = 'down';
+    else if (meanDelta >= 3 && gapDelta <= 0.5) rawMove = 'up';
+    else if (meanDelta <= -3 && gapDelta >= -0.5) rawMove = 'down';
+  }
+
+  // Never call a still-Red cell or a sharp score drop "improved"
+  let direction = 'same';
+  if (isStillRed) {
+    if (rawMove === 'up' && !scoresDroppedSignificantly) direction = 'easing';
+    else if (rawMove === 'down' || scoresDroppedSignificantly) direction = 'worsened';
+    else direction = 'still-red';
+  } else if (scoresDroppedSignificantly) {
+    direction = rawMove === 'up' ? 'slipped' : 'worsened';
+  } else {
+    if (rawMove === 'up') direction = 'improved';
+    else if (rawMove === 'down') direction = 'worsened';
+    else direction = 'same';
+  }
+
+  const gapPhrase =
+    gapDelta === null
+      ? ''
+      : gapDelta < 0
+        ? `gap -${Math.abs(gapDelta)} pts`
+        : gapDelta > 0
+          ? `gap +${gapDelta} pts`
+          : 'gap flat';
+
+  const avgPhrase =
+    meanDelta === null
+      ? ''
+      : meanDelta > 0
+        ? `avg +${meanDelta}%`
+        : meanDelta < 0
+          ? `avg ${meanDelta}%`
+          : 'avg flat';
+
+  let floorNote = '';
+  if (bottomDelta !== null) {
+    if (meanDelta !== null && meanDelta >= 1 && bottomDelta <= -0.5) {
+      floorNote = ` (avg rose, but B.Avg fell ${bottomDelta}%)`;
+    } else if (meanDelta !== null && meanDelta >= 1 && bottomDelta >= 1) {
+      floorNote = ` (floor lifted: B.Avg +${bottomDelta}%)`;
+    } else if (bottomDelta > 0) {
+      floorNote = `, B.Avg +${bottomDelta}%`;
+    } else if (bottomDelta < 0) {
+      floorNote = `, B.Avg ${bottomDelta}%`;
+    }
+  }
+
+  let landingPhrase = '';
+  if (direction === 'slipped') {
+    landingPhrase = `Moved to ${getShadeMeta(currStatus).short} vs. peers, but scores dropped`;
+  } else if (currStatus.shade === 'green-mastery') {
+    landingPhrase = indicatorChanged
+      ? 'Reached Mastery — continue / enrich'
+      : 'Held in Mastery — continue / enrich';
+  } else if (currStatus.shade === 'green-strong-spread') {
+    landingPhrase = 'Strong, some spread — continue / enrich';
+  } else if (currStatus.shade === 'green-steady') {
+    landingPhrase = indicatorChanged
+      ? 'Moved into Steady pass — continue / enrich'
+      : 'Held Steady pass — push toward Mastery';
+  } else if (currStatus.code === 'PURPLE') {
+    landingPhrase = 'Whole-class re-teach (<50% avg, tight gap)';
+  } else if (currStatus.shade === 'red-critical') {
+    landingPhrase =
+      direction === 'easing'
+        ? 'Eased slightly, still Critical — remedial teaching'
+        : 'Critical (<50% avg, wide gap) — urgent remedial teaching';
+  } else if (currStatus.shade === 'red-failing') {
+    landingPhrase =
+      direction === 'easing'
+        ? 'Eased slightly, still Failing & uneven — remedial teaching'
+        : 'Failing & uneven (<50% avg) — remedial teaching';
+  } else if (currStatus.shade === 'red-high-risk') {
+    landingPhrase =
+      direction === 'easing'
+        ? 'Gap eased, still High-risk — remedial teaching'
+        : 'High-risk gap — remedial teaching needed';
+  } else if (currStatus.shade === 'amber-top-heavy') {
+    landingPhrase = 'Top-heavy split (≥75% avg) — monitor / targeted support';
+  } else {
+    landingPhrase = 'Uneven understanding — monitor / targeted support';
+  }
+
+  return {
+    direction,
+    indicatorChanged,
+    rankDelta,
+    summary: `${landingPhrase} (${[gapPhrase, avgPhrase].filter(Boolean).join(', ')})${floorNote}.`,
+  };
+};
+
+const IndicatorPill = ({ status }) => {
+  const meta = getShadeMeta(status);
+  return (
+    <span
+      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap shrink-0 ${meta.pillClass}`}
+      title={status?.laymanTitle || meta.short}
+    >
+      {meta.short}
+    </span>
+  );
+};
 
 const ExamScheduleComparisonTab = ({
   schedules = [],
@@ -22,20 +368,25 @@ const ExamScheduleComparisonTab = ({
   selectedSubjectId = '',
   baseResults = [],
   baseEntries = [],
-  userRoles = [],
+  allPeerGroups = [],
+  allPeerGroupClasses = [],
 }) => {
-  // Second schedule to compare with
   const [compareScheduleId, setCompareScheduleId] = useState('');
   const [compareResults, setCompareResults] = useState([]);
   const [compareEntries, setCompareEntries] = useState([]);
   const [loadingCompare, setLoadingCompare] = useState(false);
   const [chartGroupBy, setChartGroupBy] = useState('subject'); // 'subject' | 'class'
-  const [sortKey, setSortKey] = useState('delta');
-  const [sortDir, setSortDir] = useState('asc');
+  const [sortKey, setSortKey] = useState('rankDelta');
+  const [sortDir, setSortDir] = useState('desc');
+  const [rowFilter, setRowFilter] = useState('all'); // 'all' | 'changed' | 'improved' | 'easing' | 'worsened' | 'to-red' | 'to-green'
+  const [tableSubjectIds, setTableSubjectIds] = useState([]); // local subject filter in table header
 
   // Auto-select a different schedule for comparison if available
   useEffect(() => {
-    if (schedules.length > 1 && !compareScheduleId) {
+    if (
+      schedules.length > 1 &&
+      (!compareScheduleId || String(compareScheduleId) === String(baseSchedule?.id))
+    ) {
       const other = schedules.find((s) => String(s.id) !== String(baseSchedule?.id));
       if (other) {
         setCompareScheduleId(String(other.id));
@@ -43,7 +394,7 @@ const ExamScheduleComparisonTab = ({
     }
   }, [schedules, baseSchedule, compareScheduleId]);
 
-  // Fetch comparison schedule data when compareScheduleId changes
+  // Fetch comparison exam data when compareScheduleId changes
   useEffect(() => {
     if (!compareScheduleId) {
       setCompareResults([]);
@@ -92,7 +443,7 @@ const ExamScheduleComparisonTab = ({
           setCompareEntries([]);
         }
       } catch (err) {
-        console.error('Failed to load comparison schedule data:', err);
+        console.error('Failed to load comparison exam data:', err);
       } finally {
         setLoadingCompare(false);
       }
@@ -105,27 +456,40 @@ const ExamScheduleComparisonTab = ({
     return schedules.find((s) => String(s.id) === String(compareScheduleId)) || null;
   }, [schedules, compareScheduleId]);
 
-  // Helper to compute standard deviation for an array of marks percentages
-  const computeStdDev = (entriesList, resultsList, classId, subjectId) => {
-    const res = resultsList.find(
-      (r) => String(r.class_id) === String(classId) && String(r.subject_id) === String(subjectId)
-    );
-    if (!res) return null;
+  // Automatically treat the chronologically newer exam as Current and the older one as Previous
+  const { previousSchedule, currentSchedule, prevResults, prevEntries, currResults, currEntries } =
+    useMemo(() => {
+      if (!baseSchedule || !compareSchedule) {
+        return {
+          previousSchedule: null,
+          currentSchedule: baseSchedule || null,
+          prevResults: [],
+          prevEntries: [],
+          currResults: baseResults,
+          currEntries: baseEntries,
+        };
+      }
 
-    const maxMarks = Number(res.max_marks) || 100;
-    const matching = entriesList.filter(
-      (e) => String(e.result_id) === String(res.id) && !e.is_absent && e.marks_obtained !== null
-    );
+      if (isScheduleNewer(compareSchedule, baseSchedule)) {
+        return {
+          previousSchedule: baseSchedule,
+          currentSchedule: compareSchedule,
+          prevResults: baseResults,
+          prevEntries: baseEntries,
+          currResults: compareResults,
+          currEntries: compareEntries,
+        };
+      }
 
-    if (matching.length < 2) return matching.length === 1 ? 0 : null;
-
-    const pcts = matching.map((e) =>
-      Math.max(0, Math.min(100, (Number(e.marks_obtained) / maxMarks) * 100))
-    );
-    const mean = pcts.reduce((a, b) => a + b, 0) / pcts.length;
-    const variance = pcts.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / pcts.length;
-    return Math.round(Math.sqrt(variance) * 10) / 10;
-  };
+      return {
+        previousSchedule: compareSchedule,
+        currentSchedule: baseSchedule,
+        prevResults: compareResults,
+        prevEntries: compareEntries,
+        currResults: baseResults,
+        currEntries: baseEntries,
+      };
+    }, [baseSchedule, compareSchedule, baseResults, baseEntries, compareResults, compareEntries]);
 
   // Filtered classes
   const targetClasses = useMemo(() => {
@@ -134,7 +498,7 @@ const ExamScheduleComparisonTab = ({
     return classes.filter((c) => selectedClassIds.map(String).includes(String(c.id)));
   }, [classes, selectedClassIds]);
 
-  // Filtered subjects
+  // Filtered subjects from global props (if any)
   const targetSubjects = useMemo(() => {
     if (!subjects || subjects.length === 0) return [];
     if (selectedSubjectIds && selectedSubjectIds.length > 0) {
@@ -146,121 +510,302 @@ const ExamScheduleComparisonTab = ({
     return subjects;
   }, [subjects, selectedSubjectIds, selectedSubjectId]);
 
-  // Comparative pairs: Class x Subject
+  // Resolve peer groups for Previous and Current exams (Override or Default)
+  const prevPeerResolution = useMemo(
+    () => resolvePeerGroupsForSchedule(allPeerGroups, allPeerGroupClasses, previousSchedule?.id),
+    [allPeerGroups, allPeerGroupClasses, previousSchedule?.id]
+  );
+
+  const currPeerResolution = useMemo(
+    () => resolvePeerGroupsForSchedule(allPeerGroups, allPeerGroupClasses, currentSchedule?.id),
+    [allPeerGroups, allPeerGroupClasses, currentSchedule?.id]
+  );
+
+  // Full Deviation Heatmap matrices for Previous and Current exams (peer-scoped C1)
+  const prevMatrix = useMemo(
+    () =>
+      computeScheduleMatrix(
+        prevResults,
+        prevEntries,
+        classes,
+        targetClasses,
+        targetSubjects,
+        prevPeerResolution
+      ),
+    [prevResults, prevEntries, classes, targetClasses, targetSubjects, prevPeerResolution]
+  );
+
+  const currMatrix = useMemo(
+    () =>
+      computeScheduleMatrix(
+        currResults,
+        currEntries,
+        classes,
+        targetClasses,
+        targetSubjects,
+        currPeerResolution
+      ),
+    [currResults, currEntries, classes, targetClasses, targetSubjects, currPeerResolution]
+  );
+
+  // Comparative pairs with full indicator shift & conclusion
   const comparisonRows = useMemo(() => {
     const rows = [];
 
     targetClasses.forEach((cls) => {
       targetSubjects.forEach((sub) => {
-        const stdDevA = computeStdDev(baseEntries, baseResults, cls.id, sub.id);
-        const stdDevB = computeStdDev(compareEntries, compareResults, cls.id, sub.id);
+        const key = `${cls.id}_${sub.id}`;
+        const prevCell = prevMatrix.cells[key] || {
+          A1: null,
+          meanMark: null,
+          studentCount: 0,
+          bottomAvg: null,
+          bottomCount: 0,
+        };
+        const currCell = currMatrix.cells[key] || {
+          A1: null,
+          meanMark: null,
+          studentCount: 0,
+          bottomAvg: null,
+          bottomCount: 0,
+        };
 
-        if (stdDevA !== null || stdDevB !== null) {
-          const delta =
-            stdDevA !== null && stdDevB !== null ? Math.round((stdDevB - stdDevA) * 10) / 10 : null;
+        if (prevCell.A1 === null && currCell.A1 === null) return;
 
-          rows.push({
-            id: `${cls.id}_${sub.id}`,
-            classId: cls.id,
-            className: cls.name,
-            subjectId: sub.id,
-            subjectName: sub.name,
-            stdDevA,
-            stdDevB,
-            delta,
-          });
-        }
+        const prevStatus = evaluateStdDevStatus(
+          prevCell.A1,
+          prevMatrix.classStdDevs[String(cls.id)],
+          prevMatrix.getSubjectC1(cls.id, sub.id),
+          true,
+          prevCell.meanMark,
+          prevCell.bottomAvg
+        );
+        const currStatus = evaluateStdDevStatus(
+          currCell.A1,
+          currMatrix.classStdDevs[String(cls.id)],
+          currMatrix.getSubjectC1(cls.id, sub.id),
+          true,
+          currCell.meanMark,
+          currCell.bottomAvg
+        );
+
+        const gapDelta =
+          prevCell.A1 !== null && currCell.A1 !== null
+            ? Math.round((currCell.A1 - prevCell.A1) * 10) / 10
+            : null;
+        const meanDelta =
+          prevCell.meanMark !== null && currCell.meanMark !== null
+            ? Math.round((currCell.meanMark - prevCell.meanMark) * 10) / 10
+            : null;
+        const bottomDelta =
+          prevCell.bottomAvg !== null && currCell.bottomAvg !== null
+            ? Math.round((currCell.bottomAvg - prevCell.bottomAvg) * 10) / 10
+            : null;
+
+        const transition = describeTransition(
+          prevStatus,
+          currStatus,
+          gapDelta,
+          meanDelta,
+          bottomDelta
+        );
+
+        rows.push({
+          id: key,
+          classId: cls.id,
+          className: cls.name,
+          subjectId: sub.id,
+          subjectName: sub.name,
+          prevGap: prevCell.A1,
+          prevMean: prevCell.meanMark,
+          prevBottomAvg: prevCell.bottomAvg,
+          prevBottomCount: prevCell.bottomCount,
+          prevStudentCount: prevCell.studentCount,
+          prevStatus,
+          currGap: currCell.A1,
+          currMean: currCell.meanMark,
+          currBottomAvg: currCell.bottomAvg,
+          currBottomCount: currCell.bottomCount,
+          currStudentCount: currCell.studentCount,
+          currStatus,
+          gapDelta,
+          meanDelta,
+          bottomDelta,
+          indicatorChanged: transition.indicatorChanged,
+          direction: transition.direction,
+          rankDelta: transition.rankDelta,
+          summary: transition.summary,
+        });
       });
     });
 
     return rows;
-  }, [targetClasses, targetSubjects, baseEntries, baseResults, compareEntries, compareResults]);
+  }, [targetClasses, targetSubjects, prevMatrix, currMatrix]);
 
-  // Grouped Chart Data
+  // Subjects that actually appear in the comparison table (for the header multi-select)
+  const availableTableSubjects = useMemo(() => {
+    const seen = new Map();
+    comparisonRows.forEach((r) => {
+      if (!seen.has(String(r.subjectId))) {
+        seen.set(String(r.subjectId), { id: String(r.subjectId), label: r.subjectName });
+      }
+    });
+    return Array.from(seen.values()).sort((a, b) => a.label.localeCompare(b.label));
+  }, [comparisonRows]);
+
+  // Rows filtered by the table header's subject selector
+  const subjectFilteredRows = useMemo(() => {
+    if (!tableSubjectIds || tableSubjectIds.length === 0) return comparisonRows;
+    const allowed = new Set(tableSubjectIds.map(String));
+    return comparisonRows.filter((r) => allowed.has(String(r.subjectId)));
+  }, [comparisonRows, tableSubjectIds]);
+
+  // Grouped Chart Data (respects table subject filter too so chart & table stay in sync)
+  const prevSeriesName = `${previousSchedule?.name || 'Previous Exam'} (Previous)`;
+  const currSeriesName = `${currentSchedule?.name || 'Current Exam'} (Current)`;
+
   const chartData = useMemo(() => {
-    if (chartGroupBy === 'subject') {
-      // Group by subject, showing average stdDev across classes for Sched A and Sched B
-      return targetSubjects
-        .map((sub) => {
-          const related = comparisonRows.filter((r) => String(r.subjectId) === String(sub.id));
-          const validA = related.map((r) => r.stdDevA).filter((v) => v !== null);
-          const validB = related.map((r) => r.stdDevB).filter((v) => v !== null);
+    const groups = chartGroupBy === 'subject' ? targetSubjects : targetClasses;
+    return groups
+      .map((item) => {
+        const related = subjectFilteredRows.filter((r) =>
+          chartGroupBy === 'subject'
+            ? String(r.subjectId) === String(item.id)
+            : String(r.classId) === String(item.id)
+        );
+        const validPrev = related.map((r) => r.prevGap).filter((v) => v !== null);
+        const validCurr = related.map((r) => r.currGap).filter((v) => v !== null);
 
-          const avgA =
-            validA.length > 0 ? Math.round((validA.reduce((a, b) => a + b, 0) / validA.length) * 10) / 10 : 0;
-          const avgB =
-            validB.length > 0 ? Math.round((validB.reduce((a, b) => a + b, 0) / validB.length) * 10) / 10 : 0;
+        if (validPrev.length === 0 && validCurr.length === 0) return null;
 
-          if (validA.length === 0 && validB.length === 0) return null;
+        const avgPrev =
+          validPrev.length > 0
+            ? Math.round((validPrev.reduce((a, b) => a + b, 0) / validPrev.length) * 10) / 10
+            : 0;
+        const avgCurr =
+          validCurr.length > 0
+            ? Math.round((validCurr.reduce((a, b) => a + b, 0) / validCurr.length) * 10) / 10
+            : 0;
 
-          return {
-            name: sub.name,
-            code: sub.code || sub.name.slice(0, 4),
-            [baseSchedule?.name || 'Schedule 1']: avgA,
-            [compareSchedule?.name || 'Schedule 2']: avgB,
-            delta: Math.round((avgB - avgA) * 10) / 10,
-          };
-        })
-        .filter(Boolean);
-    } else {
-      // Group by class
-      return targetClasses
-        .map((cls) => {
-          const related = comparisonRows.filter((r) => String(r.classId) === String(cls.id));
-          const validA = related.map((r) => r.stdDevA).filter((v) => v !== null);
-          const validB = related.map((r) => r.stdDevB).filter((v) => v !== null);
+        return {
+          name: item.name,
+          [prevSeriesName]: avgPrev,
+          [currSeriesName]: avgCurr,
+          delta: Math.round((avgCurr - avgPrev) * 10) / 10,
+        };
+      })
+      .filter(Boolean);
+  }, [
+    subjectFilteredRows,
+    chartGroupBy,
+    targetSubjects,
+    targetClasses,
+    prevSeriesName,
+    currSeriesName,
+  ]);
 
-          const avgA =
-            validA.length > 0 ? Math.round((validA.reduce((a, b) => a + b, 0) / validA.length) * 10) / 10 : 0;
-          const avgB =
-            validB.length > 0 ? Math.round((validB.reduce((a, b) => a + b, 0) / validB.length) * 10) / 10 : 0;
-
-          if (validA.length === 0 && validB.length === 0) return null;
-
-          return {
-            name: cls.name,
-            code: cls.name,
-            [baseSchedule?.name || 'Schedule 1']: avgA,
-            [compareSchedule?.name || 'Schedule 2']: avgB,
-            delta: Math.round((avgB - avgA) * 10) / 10,
-          };
-        })
-        .filter(Boolean);
-    }
-  }, [comparisonRows, chartGroupBy, targetSubjects, targetClasses, baseSchedule, compareSchedule]);
-
-  // Overall Comparative KPIs
+  // Executive KPIs & Articulation Summary (tracks table subject filter)
   const comparisonKPIs = useMemo(() => {
-    const validPairs = comparisonRows.filter((r) => r.delta !== null);
-    if (validPairs.length === 0) {
+    const valid = subjectFilteredRows.filter((r) => r.gapDelta !== null);
+    if (valid.length === 0) {
       return {
-        overallDelta: 0,
+        totalPairs: 0,
+        prevAvgGap: 0,
+        currAvgGap: 0,
+        overallGapDelta: 0,
+        prevAvgMean: 0,
+        currAvgMean: 0,
+        overallMeanDelta: 0,
+        prevAvgBottom: 0,
+        currAvgBottom: 0,
+        overallBottomDelta: 0,
         improvedCount: 0,
-        widenedCount: 0,
-        bestImprovement: null,
+        easingRedCount: 0,
+        worsenedCount: 0,
+        changedIndicatorCount: 0,
+        movedToGreenCount: 0,
+        movedToRedCount: 0,
+        purpleReteachCount: 0,
+        bestTurnaround: null,
       };
     }
 
-    const totalDelta = validPairs.reduce((acc, r) => acc + r.delta, 0);
-    const overallDelta = Math.round((totalDelta / validPairs.length) * 10) / 10;
-    const improvedCount = validPairs.filter((r) => r.delta < 0).length;
-    const widenedCount = validPairs.filter((r) => r.delta > 0).length;
+    const avg = (arr) => Math.round((arr.reduce((a, b) => a + b, 0) / arr.length) * 10) / 10;
 
-    // Best improvement = most negative delta
-    const sorted = [...validPairs].sort((a, b) => a.delta - b.delta);
-    const bestImprovement = sorted[0];
+    const prevAvgGap = avg(valid.map((r) => r.prevGap));
+    const currAvgGap = avg(valid.map((r) => r.currGap));
+    const overallGapDelta = Math.round((currAvgGap - prevAvgGap) * 10) / 10;
+
+    const withMeans = valid.filter((r) => r.prevMean !== null && r.currMean !== null);
+    const prevAvgMean = withMeans.length ? avg(withMeans.map((r) => r.prevMean)) : 0;
+    const currAvgMean = withMeans.length ? avg(withMeans.map((r) => r.currMean)) : 0;
+    const overallMeanDelta = Math.round((currAvgMean - prevAvgMean) * 10) / 10;
+
+    const withBottom = valid.filter((r) => r.prevBottomAvg !== null && r.currBottomAvg !== null);
+    const prevAvgBottom = withBottom.length ? avg(withBottom.map((r) => r.prevBottomAvg)) : 0;
+    const currAvgBottom = withBottom.length ? avg(withBottom.map((r) => r.currBottomAvg)) : 0;
+    const overallBottomDelta = Math.round((currAvgBottom - prevAvgBottom) * 10) / 10;
+
+    const improvedCount = valid.filter((r) => r.direction === 'improved').length;
+    const easingRedCount = valid.filter((r) => r.direction === 'easing').length;
+    const worsenedCount = valid.filter(
+      (r) => r.direction === 'worsened' || r.direction === 'slipped'
+    ).length;
+    const changedIndicatorCount = valid.filter((r) => r.indicatorChanged).length;
+
+    const movedToGreenCount = valid.filter(
+      (r) => r.indicatorChanged && r.currStatus.code === 'GREEN'
+    ).length;
+    const movedToRedCount = valid.filter(
+      (r) => r.indicatorChanged && r.currStatus.code === 'RED'
+    ).length;
+    const purpleReteachCount = valid.filter((r) => r.currStatus.code === 'PURPLE').length;
+
+    // Best turnaround: only pairs that genuinely improved (never still-Red)
+    const improvedOnly = valid.filter((r) => r.direction === 'improved');
+    improvedOnly.sort((a, b) => {
+      if ((b.rankDelta ?? -99) !== (a.rankDelta ?? -99)) {
+        return (b.rankDelta ?? -99) - (a.rankDelta ?? -99);
+      }
+      return (a.gapDelta ?? 0) - (b.gapDelta ?? 0);
+    });
+    const bestTurnaround = improvedOnly[0] || null;
 
     return {
-      overallDelta,
+      totalPairs: valid.length,
+      prevAvgGap,
+      currAvgGap,
+      overallGapDelta,
+      prevAvgMean,
+      currAvgMean,
+      overallMeanDelta,
+      prevAvgBottom,
+      currAvgBottom,
+      overallBottomDelta,
       improvedCount,
-      widenedCount,
-      bestImprovement,
+      easingRedCount,
+      worsenedCount,
+      changedIndicatorCount,
+      movedToGreenCount,
+      movedToRedCount,
+      purpleReteachCount,
+      bestTurnaround,
     };
-  }, [comparisonRows]);
+  }, [subjectFilteredRows]);
 
-  // Sorted Table
-  const sortedRows = useMemo(() => {
-    const list = [...comparisonRows];
+  // Filtered + Sorted Rows
+  const visibleRows = useMemo(() => {
+    let list = [...subjectFilteredRows];
+    if (rowFilter === 'changed') list = list.filter((r) => r.indicatorChanged);
+    else if (rowFilter === 'improved') list = list.filter((r) => r.direction === 'improved');
+    else if (rowFilter === 'easing') list = list.filter((r) => r.direction === 'easing');
+    else if (rowFilter === 'worsened')
+      list = list.filter((r) => r.direction === 'worsened' || r.direction === 'slipped');
+    else if (rowFilter === 'to-red')
+      list = list.filter((r) => r.currStatus.code === 'RED' && r.prevStatus.code !== 'NONE');
+    else if (rowFilter === 'to-green')
+      list = list.filter((r) => r.currStatus.code === 'GREEN' && r.prevStatus.code !== 'NONE');
+
     list.sort((a, b) => {
       let valA = a[sortKey];
       let valB = b[sortKey];
@@ -272,7 +817,7 @@ const ExamScheduleComparisonTab = ({
       return sortDir === 'asc' ? valA - valB : valB - valA;
     });
     return list;
-  }, [comparisonRows, sortKey, sortDir]);
+  }, [subjectFilteredRows, rowFilter, sortKey, sortDir]);
 
   const handleSort = (key) => {
     setSortKey(key);
@@ -280,184 +825,601 @@ const ExamScheduleComparisonTab = ({
   };
 
   const handleExportCSV = () => {
-    if (comparisonRows.length === 0) return;
+    if (subjectFilteredRows.length === 0) return;
     const headers = [
       'Class',
       'Subject',
-      `${baseSchedule?.name || 'Schedule 1'} Std Dev`,
-      `${compareSchedule?.name || 'Schedule 2'} Std Dev`,
-      'Delta',
-      'Interpretation',
+      `${previousSchedule?.name || 'Previous'} (Previous) Gap`,
+      `${previousSchedule?.name || 'Previous'} (Previous) Mean %`,
+      'Previous Bottom 35% Avg %',
+      'Previous Indicator',
+      `${currentSchedule?.name || 'Current'} (Current) Gap`,
+      `${currentSchedule?.name || 'Current'} (Current) Mean %`,
+      'Current Bottom 35% Avg %',
+      'Current Indicator',
+      'Gap Change (pts)',
+      'Mean Change (%)',
+      'Bottom 35% Change (%)',
+      'Indicator Change',
+      'Status Trend',
+      'Conclusion',
     ];
 
-    const rows = comparisonRows.map((r) => [
+    const rows = subjectFilteredRows.map((r) => [
       r.className,
       r.subjectName,
-      r.stdDevA ?? '—',
-      r.stdDevB ?? '—',
-      r.delta !== null ? (r.delta > 0 ? `+${r.delta}` : r.delta) : '—',
-      r.delta !== null
-        ? r.delta < 0
-          ? 'Consistency Improved'
-          : r.delta > 0
-          ? 'Variance Increased'
-          : 'No Change'
-        : 'Incomplete Data',
+      r.prevGap ?? '—',
+      r.prevMean ?? '—',
+      r.prevBottomAvg ?? '—',
+      getShadeMeta(r.prevStatus).short,
+      r.currGap ?? '—',
+      r.currMean ?? '—',
+      r.currBottomAvg ?? '—',
+      getShadeMeta(r.currStatus).short,
+      r.gapDelta !== null ? (r.gapDelta > 0 ? `+${r.gapDelta}` : r.gapDelta) : '—',
+      r.meanDelta !== null ? (r.meanDelta > 0 ? `+${r.meanDelta}` : r.meanDelta) : '—',
+      r.bottomDelta !== null ? (r.bottomDelta > 0 ? `+${r.bottomDelta}` : r.bottomDelta) : '—',
+      `${getShadeMeta(r.prevStatus).short} -> ${getShadeMeta(r.currStatus).short}`,
+      r.direction,
+      r.summary,
     ]);
 
-    const csvContent = [headers.join(','), ...rows.map((row) => row.map((cell) => `"${cell}"`).join(','))].join('\n');
+    const csvContent = [
+      headers.join(','),
+      ...rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')),
+    ].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `Schedule_StdDev_Comparison_${baseSchedule?.name}_vs_${compareSchedule?.name}.csv`);
+    link.setAttribute(
+      'download',
+      `Exam_Comparison_${previousSchedule?.name || 'Prev'}_vs_${currentSchedule?.name || 'Curr'}.csv`
+    );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   if (!baseSchedule) {
     return (
       <div className="text-center py-20 bg-white border border-light-border rounded-3xl p-8 shadow-xs max-w-lg mx-auto">
         <i className="fas fa-calendar-xmark text-4xl text-slate-300 mb-3 block" />
-        <p className="text-sm font-bold text-dark-primary">No Base Exam Selected</p>
-        <p className="text-xs text-dark-muted mt-1">Please select an examination event from the header.</p>
+        <p className="text-sm font-bold text-dark-primary">No Exam Selected</p>
+        <p className="text-xs text-dark-muted mt-1">
+          Please select an examination from the header dropdown.
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-200">
-      {/* ── Secondary Selector & Schedule Picker Header ── */}
-      <div className="bg-white border border-light-border rounded-3xl p-4 sm:p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg shrink-0 shadow-2xs">
-            <i className="fas fa-code-compare" />
+    <div className="space-y-4 animate-in fade-in duration-200">
+      {/* ── Unified Overview Card: Picker + Direction + Summary + KPI Strip ── */}
+      <div className="bg-white border border-light-border rounded-3xl shadow-xs overflow-hidden">
+        {/* Top Bar: Title & Compare Selector */}
+        <div className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg shrink-0">
+              <i className="fas fa-code-compare" />
+            </div>
+            <div>
+              <h2 className="text-sm sm:text-base font-black text-dark-primary tracking-tight">
+                Exam Comparison
+              </h2>
+              {compareSchedule && previousSchedule && currentSchedule ? (
+                <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] font-bold">
+                  <span className="inline-flex items-center gap-1 text-slate-700">
+                    <span className="w-2 h-2 rounded-full bg-indigo-500" />
+                    {previousSchedule.name}{' '}
+                    <span className="text-indigo-700 font-black">(Previous)</span>
+                  </span>
+                  <i className="fas fa-arrow-right text-[9px] text-slate-400" />
+                  <span className="inline-flex items-center gap-1 text-slate-800">
+                    <span className="w-2 h-2 rounded-full bg-pink-500" />
+                    {currentSchedule.name}{' '}
+                    <span className="text-pink-700 font-black">(Current)</span>
+                  </span>
+                </div>
+              ) : (
+                <p className="text-[11px] font-medium text-dark-muted">
+                  Compare Deviation Heatmap shifts between two exams (absent students excluded).
+                </p>
+              )}
+            </div>
           </div>
-          <div>
-            <h2 className="text-sm sm:text-base font-black text-dark-primary tracking-tight">
-              Cross-Schedule Standard Deviation Analysis
-            </h2>
-            <p className="text-[11px] font-medium text-dark-muted">
-              Comparing variance and consistency trends between two examination milestones.
-            </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-dark-muted shrink-0">Compare with:</span>
+            <select
+              value={compareScheduleId}
+              onChange={(e) => setCompareScheduleId(e.target.value)}
+              className="text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-dark-primary outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs cursor-pointer min-w-[230px]"
+            >
+              <option value="">Select exam to compare...</option>
+              {schedules
+                .filter((s) => String(s.id) !== String(baseSchedule.id))
+                .map((s) => {
+                  const role = isScheduleNewer(s, baseSchedule) ? 'Current' : 'Previous';
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({role})
+                    </option>
+                  );
+                })}
+            </select>
+
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              disabled={subjectFilteredRows.length === 0}
+              className="px-3 py-2 rounded-xl border border-light-border text-dark-muted hover:text-dark-primary hover:bg-slate-50 transition-all cursor-pointer shadow-2xs text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+              title="Export Exam Comparison to CSV"
+            >
+              <i className="fas fa-file-excel text-emerald-600" />
+              <span className="hidden sm:inline">Export</span>
+            </button>
           </div>
         </div>
 
-        {/* Schedule B Selector */}
-        <div className="flex items-center gap-2.5">
-          <span className="text-xs font-bold text-dark-muted shrink-0">Compare with:</span>
-          <select
-            value={compareScheduleId}
-            onChange={(e) => setCompareScheduleId(e.target.value)}
-            className="text-xs font-bold bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-dark-primary outline-none focus:ring-2 focus:ring-violet-500 shadow-2xs cursor-pointer min-w-[200px]"
-          >
-            <option value="">Select comparison schedule...</option>
-            {schedules
-              .filter((s) => String(s.id) !== String(baseSchedule.id))
-              .map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-          </select>
+        {/* Integrated Conclusion Strip + KPI Row (only when ready) */}
+        {!loadingCompare && compareSchedule && comparisonKPIs.totalPairs > 0 && (
+          <>
+            <div className="px-4 sm:px-5 py-3 bg-indigo-50/40 border-t border-slate-100 flex flex-col gap-2">
+              <p className="text-xs text-slate-700 leading-relaxed">
+                <i className="fas fa-compass text-indigo-600 mr-1.5" />
+                Across <span className="font-bold">{comparisonKPIs.totalPairs}</span> pairs, average{' '}
+                <span className="font-bold">Marks Gap</span> moved from{' '}
+                <span className="font-black text-indigo-700">{comparisonKPIs.prevAvgGap}</span> →{' '}
+                <span className="font-black text-pink-700">{comparisonKPIs.currAvgGap}</span>{' '}
+                <span
+                  className={`font-black ${
+                    comparisonKPIs.overallGapDelta < 0
+                      ? 'text-emerald-700'
+                      : comparisonKPIs.overallGapDelta > 0
+                        ? 'text-rose-700'
+                        : 'text-slate-600'
+                  }`}
+                >
+                  (
+                  {comparisonKPIs.overallGapDelta > 0
+                    ? `+${comparisonKPIs.overallGapDelta}`
+                    : comparisonKPIs.overallGapDelta}{' '}
+                  pts)
+                </span>
+                , and average score moved from{' '}
+                <span className="font-black">{comparisonKPIs.prevAvgMean}%</span> →{' '}
+                <span className="font-black">{comparisonKPIs.currAvgMean}%</span>{' '}
+                <span
+                  className={`font-black ${
+                    comparisonKPIs.overallMeanDelta > 0
+                      ? 'text-emerald-700'
+                      : comparisonKPIs.overallMeanDelta < 0
+                        ? 'text-rose-700'
+                        : 'text-slate-600'
+                  }`}
+                >
+                  (
+                  {comparisonKPIs.overallMeanDelta > 0
+                    ? `+${comparisonKPIs.overallMeanDelta}`
+                    : comparisonKPIs.overallMeanDelta}
+                  %)
+                </span>
+                , and <span className="font-bold">B.Avg</span> (bottom 35%, max 15) moved{' '}
+                <span className="font-black">{comparisonKPIs.prevAvgBottom}%</span> →{' '}
+                <span className="font-black">{comparisonKPIs.currAvgBottom}%</span>{' '}
+                <span
+                  className={`font-black ${
+                    comparisonKPIs.overallBottomDelta > 0
+                      ? 'text-emerald-700'
+                      : comparisonKPIs.overallBottomDelta < 0
+                        ? 'text-rose-700'
+                        : 'text-slate-600'
+                  }`}
+                >
+                  (
+                  {comparisonKPIs.overallBottomDelta > 0
+                    ? `+${comparisonKPIs.overallBottomDelta}`
+                    : comparisonKPIs.overallBottomDelta}
+                  %)
+                </span>
+                . <span className="font-bold">{comparisonKPIs.changedIndicatorCount}</span> changed
+                indicator color
+                {comparisonKPIs.movedToGreenCount > 0 && (
+                  <>
+                    {' '}
+                    —{' '}
+                    <span className="font-bold text-emerald-700">
+                      {comparisonKPIs.movedToGreenCount} landed in Green
+                    </span>
+                  </>
+                )}
+                {comparisonKPIs.movedToRedCount > 0 && (
+                  <>
+                    ,{' '}
+                    <span className="font-bold text-rose-700">
+                      {comparisonKPIs.movedToRedCount} dropped into Red
+                    </span>
+                  </>
+                )}
+                .
+              </p>
 
-          <button
-            type="button"
-            onClick={handleExportCSV}
-            className="p-2 rounded-xl border border-light-border text-dark-muted hover:text-dark-primary hover:bg-slate-50 transition-all cursor-pointer shadow-2xs text-xs font-bold flex items-center gap-1.5"
-            title="Export Comparison to CSV"
-          >
-            <i className="fas fa-file-excel text-emerald-600" />
-            <span className="hidden sm:inline">Export</span>
-          </button>
-        </div>
+              {comparisonKPIs.purpleReteachCount > 0 && (
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#5B21B6]">
+                  <i className="fas fa-chalkboard-user text-[#5B21B6] shrink-0" />
+                  <span>
+                    {comparisonKPIs.purpleReteachCount} pair(s) in {currentSchedule.name} (Current)
+                    landed in Whole-class re-teach (Purple: &lt;50% avg, tight gap) — different
+                    teaching approach needed.
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Unified 4-Column Metric Strip */}
+            <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-100 border-t border-slate-100">
+              <div className="px-4 sm:px-5 py-3.5">
+                <span className="text-[10px] font-bold text-dark-muted uppercase tracking-wider block">
+                  Marks Gap Change
+                </span>
+                <div
+                  className={`text-xl font-black mt-0.5 ${
+                    comparisonKPIs.overallGapDelta < 0
+                      ? 'text-emerald-600'
+                      : comparisonKPIs.overallGapDelta > 0
+                        ? 'text-rose-600'
+                        : 'text-dark-primary'
+                  }`}
+                >
+                  {comparisonKPIs.overallGapDelta > 0
+                    ? `+${comparisonKPIs.overallGapDelta}`
+                    : comparisonKPIs.overallGapDelta}
+                  <span className="text-xs font-bold text-dark-muted ml-1">pts</span>
+                </div>
+                <div className="text-[10px] text-dark-muted">
+                  {comparisonKPIs.prevAvgGap} → {comparisonKPIs.currAvgGap}
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-5 py-3.5">
+                <span className="text-[10px] font-bold text-dark-muted uppercase tracking-wider block">
+                  Improved (Non-Red)
+                </span>
+                <div className="text-xl font-black text-emerald-600 mt-0.5">
+                  {comparisonKPIs.improvedCount}
+                </div>
+                <div className="text-[10px] text-dark-muted">
+                  {comparisonKPIs.movedToGreenCount} newly in Green
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-5 py-3.5">
+                <span className="text-[10px] font-bold text-dark-muted uppercase tracking-wider block">
+                  Worsened / Easing Red
+                </span>
+                <div className="flex items-baseline gap-2 mt-0.5">
+                  <span className="text-xl font-black text-rose-600">
+                    {comparisonKPIs.worsenedCount}
+                  </span>
+                  {comparisonKPIs.easingRedCount > 0 && (
+                    <span className="text-[11px] font-bold text-amber-700">
+                      ({comparisonKPIs.easingRedCount} easing, still Red)
+                    </span>
+                  )}
+                </div>
+                <div className="text-[10px] text-dark-muted">
+                  {comparisonKPIs.movedToRedCount} newly dropped to Red
+                </div>
+              </div>
+
+              <div className="px-4 sm:px-5 py-3.5">
+                <span className="text-[10px] font-bold text-dark-muted uppercase tracking-wider block">
+                  Top Turnaround
+                </span>
+                {comparisonKPIs.bestTurnaround ? (
+                  <>
+                    <div className="text-xs font-black text-dark-primary truncate mt-1">
+                      {comparisonKPIs.bestTurnaround.className} —{' '}
+                      {comparisonKPIs.bestTurnaround.subjectName}
+                    </div>
+                    <div className="flex items-center gap-1 mt-1 overflow-x-auto no-scrollbar">
+                      <IndicatorPill status={comparisonKPIs.bestTurnaround.prevStatus} />
+                      <i className="fas fa-arrow-right text-[9px] text-slate-400 shrink-0" />
+                      <IndicatorPill status={comparisonKPIs.bestTurnaround.currStatus} />
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-xs text-slate-400 font-semibold mt-1">—</div>
+                )}
+              </div>
+            </div>
+          </>
+        )}
       </div>
 
       {loadingCompare ? (
         <div className="flex flex-col items-center justify-center py-20 bg-white border border-light-border rounded-3xl shadow-xs">
           <div className="w-10 h-10 border-4 border-violet-500 border-t-transparent rounded-full animate-spin mb-3" />
-          <p className="text-xs font-semibold text-dark-muted">Loading comparative examination metrics...</p>
+          <p className="text-xs font-semibold text-dark-muted">
+            Loading exam comparison &amp; heatmap shifts...
+          </p>
         </div>
       ) : !compareSchedule ? (
         <div className="text-center py-16 bg-white border border-light-border rounded-3xl p-8 shadow-xs max-w-md mx-auto">
           <i className="fas fa-arrows-split-up-and-left text-3xl text-slate-300 mb-3 block" />
-          <p className="text-sm font-bold text-dark-primary">Select a Comparison Schedule</p>
+          <p className="text-sm font-bold text-dark-primary">Select an Exam to Compare</p>
           <p className="text-xs text-dark-muted mt-1">
-            Choose a second examination schedule from the dropdown above to view standard deviation deltas.
+            Choose a second exam above to see how each class and subject moved from Previous to
+            Current.
           </p>
         </div>
       ) : (
         <>
-          {/* ── KPI Delta Cards ── */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
-            <div className="bg-white border border-light-border rounded-2xl p-4 shadow-2xs">
-              <span className="text-[11px] font-bold text-dark-muted uppercase tracking-wider block mb-1">
-                Net Variance Change
-              </span>
-              <div
-                className={`text-2xl font-black ${
-                  comparisonKPIs.overallDelta < 0
-                    ? 'text-emerald-600'
-                    : comparisonKPIs.overallDelta > 0
-                    ? 'text-rose-600'
-                    : 'text-dark-primary'
-                }`}
-              >
-                {comparisonKPIs.overallDelta > 0 ? `+${comparisonKPIs.overallDelta}` : comparisonKPIs.overallDelta}
-                <span className="text-xs font-bold text-dark-muted ml-1">pts</span>
+          {/* ── Detailed Indicator Change & Conclusion Table ── */}
+          <div className="bg-white border border-light-border rounded-3xl p-4 sm:p-5 shadow-xs space-y-3">
+            {/* Table Header Toolbar with Subject Multi-Select Filter */}
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                <h3 className="text-sm font-black text-dark-primary tracking-tight shrink-0">
+                  Indicator Change &amp; Conclusion
+                </h3>
+                <div className="w-full sm:w-[210px]">
+                  <MultiSelectDropdown
+                    label=""
+                    placeholder="All Subjects"
+                    icon="fa-book"
+                    options={availableTableSubjects}
+                    selected={tableSubjectIds}
+                    onChange={setTableSubjectIds}
+                    fullWidth={true}
+                  />
+                </div>
               </div>
-              <div className="text-[10px] text-dark-muted mt-1">
-                {comparisonKPIs.overallDelta < 0 ? 'Consistent performance gain' : 'Increased mark disparity'}
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  { id: 'all', label: `All (${subjectFilteredRows.length})` },
+                  { id: 'changed', label: `Changed (${comparisonKPIs.changedIndicatorCount})` },
+                  { id: 'improved', label: `Improved (${comparisonKPIs.improvedCount})` },
+                  { id: 'easing', label: `Easing Red (${comparisonKPIs.easingRedCount})` },
+                  { id: 'worsened', label: `Worsened (${comparisonKPIs.worsenedCount})` },
+                  { id: 'to-red', label: 'Red Now' },
+                  { id: 'to-green', label: 'Green Now' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setRowFilter(f.id)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer border ${
+                      rowFilter === f.id
+                        ? 'bg-violet-600 text-white border-violet-700 shadow-2xs'
+                        : 'bg-slate-50 text-dark-muted border-slate-200 hover:text-dark-primary hover:bg-slate-100'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="bg-white border border-light-border rounded-2xl p-4 shadow-2xs">
-              <span className="text-[11px] font-bold text-dark-muted uppercase tracking-wider block mb-1">
-                Consistency Improved
-              </span>
-              <div className="text-2xl font-black text-emerald-600">{comparisonKPIs.improvedCount}</div>
-              <div className="text-[10px] text-dark-muted mt-1">Class-subject pairs with lower spread</div>
-            </div>
-
-            <div className="bg-white border border-light-border rounded-2xl p-4 shadow-2xs">
-              <span className="text-[11px] font-bold text-dark-muted uppercase tracking-wider block mb-1">
-                Disparity Increased
-              </span>
-              <div className="text-2xl font-black text-rose-600">{comparisonKPIs.widenedCount}</div>
-              <div className="text-[10px] text-dark-muted mt-1">Class-subject pairs with wider spread</div>
-            </div>
-
-            <div className="bg-white border border-light-border rounded-2xl p-4 shadow-2xs">
-              <span className="text-[11px] font-bold text-dark-muted uppercase tracking-wider block mb-1">
-                Best Consistency Gain
-              </span>
-              <div className="text-sm font-black text-dark-primary truncate">
-                {comparisonKPIs.bestImprovement
-                  ? `${comparisonKPIs.bestImprovement.className} — ${comparisonKPIs.bestImprovement.subjectName}`
-                  : '—'}
-              </div>
-              <div className="text-[11px] font-extrabold text-emerald-600 mt-0.5">
-                {comparisonKPIs.bestImprovement?.delta !== null && comparisonKPIs.bestImprovement?.delta !== undefined
-                  ? `${comparisonKPIs.bestImprovement.delta} pts`
-                  : ''}
-              </div>
+            <div className="overflow-x-auto rounded-2xl border border-slate-100">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50/80 text-[11px] font-black text-dark-muted uppercase tracking-wider border-b border-slate-100">
+                  <tr>
+                    <th
+                      onClick={() => handleSort('className')}
+                      className="py-3 px-4 cursor-pointer hover:text-dark-primary select-none sticky left-0 bg-slate-50 z-10 whitespace-nowrap"
+                    >
+                      Class
+                    </th>
+                    <th
+                      onClick={() => handleSort('subjectName')}
+                      className="py-3 px-3 cursor-pointer hover:text-dark-primary select-none whitespace-nowrap"
+                    >
+                      Subject
+                    </th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">
+                      <div>{previousSchedule.name}</div>
+                      <div className="text-[9px] text-indigo-700 font-black normal-case">
+                        (Previous)
+                      </div>
+                    </th>
+                    <th className="py-3 px-3 text-right whitespace-nowrap">
+                      <div>{currentSchedule.name}</div>
+                      <div className="text-[9px] text-pink-700 font-black normal-case">
+                        (Current)
+                      </div>
+                    </th>
+                    <th
+                      onClick={() => handleSort('gapDelta')}
+                      className="py-3 px-3 cursor-pointer hover:text-dark-primary select-none text-right whitespace-nowrap"
+                    >
+                      Gap Δ / Avg Δ
+                    </th>
+                    <th
+                      onClick={() => handleSort('rankDelta')}
+                      className="py-3 px-3 cursor-pointer hover:text-dark-primary select-none whitespace-nowrap min-w-[295px]"
+                    >
+                      Indicator Change
+                    </th>
+                    <th className="py-3 px-3 w-[230px] max-w-[240px]">Conclusion</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {visibleRows.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={7}
+                        className="py-10 text-center text-xs text-slate-400 font-semibold"
+                      >
+                        No Class–Subject pairs match the active filters.
+                      </td>
+                    </tr>
+                  ) : (
+                    visibleRows.map((row) => (
+                      <tr
+                        key={row.id}
+                        className="hover:bg-slate-50/70 transition-colors align-middle"
+                      >
+                        <td className="py-2.5 px-4 font-bold text-dark-primary sticky left-0 bg-white z-10 whitespace-nowrap">
+                          {row.className}
+                        </td>
+                        <td className="py-2.5 px-3 font-semibold text-dark-primary whitespace-nowrap">
+                          {row.subjectName}
+                        </td>
+                        <td className="py-2.5 px-3 text-right bg-indigo-50/20 whitespace-nowrap">
+                          {row.prevGap !== null ? (
+                            <>
+                              <div className="font-extrabold text-indigo-800">
+                                {row.prevGap} pts
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-semibold">
+                                Avg {row.prevMean}%
+                              </div>
+                              {row.prevBottomAvg !== null && (
+                                <div
+                                  className="text-[10px] text-amber-800 font-bold"
+                                  title={`Bottom ${row.prevBottomCount} of ${row.prevStudentCount} present students (35%, max 15)`}
+                                >
+                                  B.Avg {row.prevBottomAvg}%
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right bg-pink-50/20 whitespace-nowrap">
+                          {row.currGap !== null ? (
+                            <>
+                              <div className="font-extrabold text-pink-800">{row.currGap} pts</div>
+                              <div className="text-[10px] text-slate-500 font-semibold">
+                                Avg {row.currMean}%
+                              </div>
+                              {row.currBottomAvg !== null && (
+                                <div
+                                  className="text-[10px] text-amber-800 font-bold"
+                                  title={`Bottom ${row.currBottomCount} of ${row.currStudentCount} present students (35%, max 15)`}
+                                >
+                                  B.Avg {row.currBottomAvg}%
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          {row.gapDelta !== null ? (
+                            <>
+                              <div
+                                className={`font-black ${
+                                  row.gapDelta < 0
+                                    ? 'text-emerald-600'
+                                    : row.gapDelta > 0
+                                      ? 'text-rose-600'
+                                      : 'text-slate-600'
+                                }`}
+                              >
+                                {row.gapDelta > 0 ? `+${row.gapDelta}` : row.gapDelta} pts
+                              </div>
+                              <div
+                                className={`text-[10px] font-bold ${
+                                  row.meanDelta > 0
+                                    ? 'text-emerald-600'
+                                    : row.meanDelta < 0
+                                      ? 'text-rose-600'
+                                      : 'text-slate-500'
+                                }`}
+                              >
+                                Avg {row.meanDelta > 0 ? `+${row.meanDelta}` : row.meanDelta}%
+                              </div>
+                              {row.bottomDelta !== null && (
+                                <div
+                                  className={`text-[10px] font-bold ${
+                                    row.bottomDelta > 0
+                                      ? 'text-emerald-600'
+                                      : row.bottomDelta < 0
+                                        ? 'text-rose-600'
+                                        : 'text-slate-500'
+                                  }`}
+                                  title="Bottom 35% (max 15) average change"
+                                >
+                                  B.Avg{' '}
+                                  {row.bottomDelta > 0 ? `+${row.bottomDelta}` : row.bottomDelta}%
+                                </div>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-slate-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap min-w-[295px]">
+                          {row.prevStatus.code !== 'NONE' && row.currStatus.code !== 'NONE' ? (
+                            <div className="inline-flex items-center flex-nowrap gap-1.5 whitespace-nowrap">
+                              <IndicatorPill status={row.prevStatus} />
+                              <i className="fas fa-arrow-right text-[10px] text-slate-400 shrink-0" />
+                              <IndicatorPill status={row.currStatus} />
+                            </div>
+                          ) : (
+                            <span className="text-slate-400 text-[11px]">Incomplete Data</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-[11px] leading-snug text-slate-700 w-[230px] max-w-[240px]">
+                          {row.direction === 'improved' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px] mr-1">
+                              <i className="fas fa-arrow-trend-up text-[9px]" /> Improved
+                            </span>
+                          )}
+                          {row.direction === 'easing' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px] mr-1">
+                              <i className="fas fa-wave-square text-[9px]" /> Easing (Still Red)
+                            </span>
+                          )}
+                          {row.direction === 'still-red' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px] mr-1">
+                              Still Red
+                            </span>
+                          )}
+                          {row.direction === 'slipped' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-orange-100 text-orange-900 font-bold text-[10px] mr-1">
+                              <i className="fas fa-arrow-trend-down text-[9px]" /> Slipped
+                            </span>
+                          )}
+                          {row.direction === 'worsened' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px] mr-1">
+                              <i className="fas fa-arrow-trend-down text-[9px]" /> Worsened
+                            </span>
+                          )}
+                          {row.direction === 'same' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold text-[10px] mr-1">
+                              Steady
+                            </span>
+                          )}
+                          <span>{row.summary}</span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
 
           {/* ── Side-by-Side Bar Chart Section ── */}
-          <div className="bg-white border border-light-border rounded-3xl p-4 sm:p-6 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="bg-white border border-light-border rounded-3xl p-4 sm:p-5 shadow-xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-100">
               <div>
                 <h3 className="text-sm font-black text-dark-primary tracking-tight">
-                  Standard Deviation Comparison Chart
+                  Marks Gap Comparison Chart
                 </h3>
                 <p className="text-[11px] font-medium text-dark-muted">
-                  Lower bars indicate tighter clustering around the mean (greater consistency).
+                  Lower bars mean tighter clustering around the mean (higher consistency).
                 </p>
               </div>
 
-              {/* Toggle grouping: By Subject vs By Class */}
               <div className="flex items-center p-0.5 bg-slate-100 rounded-xl text-xs font-bold text-dark-muted border border-slate-200/60 self-start sm:self-auto">
                 <button
                   type="button"
@@ -485,13 +1447,15 @@ const ExamScheduleComparisonTab = ({
             </div>
 
             {chartData.length === 0 ? (
-              <div className="text-center py-16 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
-                <p className="text-xs font-bold text-dark-primary">No overlapping examination data found</p>
+              <div className="text-center py-12 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
+                <p className="text-xs font-bold text-dark-primary">
+                  No overlapping examination data found
+                </p>
               </div>
             ) : (
-              <div className="w-full h-[360px] sm:h-[400px]">
+              <div className="w-full h-[320px] sm:h-[360px]">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} margin={{ top: 20, right: 20, left: -10, bottom: 20 }}>
+                  <BarChart data={chartData} margin={{ top: 16, right: 20, left: -10, bottom: 16 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                     <XAxis
                       dataKey="name"
@@ -499,7 +1463,11 @@ const ExamScheduleComparisonTab = ({
                       axisLine={{ stroke: '#e2e8f0' }}
                       tickLine={false}
                     />
-                    <YAxis tick={{ fill: '#475569', fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <YAxis
+                      tick={{ fill: '#475569', fontSize: 11 }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
                     <Tooltip
                       contentStyle={{
                         backgroundColor: '#0f172a',
@@ -510,116 +1478,13 @@ const ExamScheduleComparisonTab = ({
                         fontWeight: 600,
                       }}
                     />
-                    <Legend wrapperStyle={{ paddingTop: '16px' }} />
-                    <Bar
-                      dataKey={baseSchedule?.name || 'Schedule 1'}
-                      fill="#6366f1"
-                      radius={[4, 4, 0, 0]}
-                    />
-                    <Bar
-                      dataKey={compareSchedule?.name || 'Schedule 2'}
-                      fill="#ec4899"
-                      radius={[4, 4, 0, 0]}
-                    />
+                    <Legend wrapperStyle={{ paddingTop: '12px' }} />
+                    <Bar dataKey={prevSeriesName} fill="#6366f1" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey={currSeriesName} fill="#ec4899" radius={[4, 4, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             )}
-          </div>
-
-          {/* ── Detailed Delta Table ── */}
-          <div className="bg-white border border-light-border rounded-3xl p-4 sm:p-6 shadow-xs space-y-3">
-            <h3 className="text-sm font-black text-dark-primary tracking-tight">
-              Class & Subject Standard Deviation Comparison Table
-            </h3>
-
-            <div className="overflow-x-auto rounded-2xl border border-slate-100">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50/80 text-[11px] font-black text-dark-muted uppercase tracking-wider border-b border-slate-100">
-                  <tr>
-                    <th
-                      onClick={() => handleSort('className')}
-                      className="py-3 px-4 cursor-pointer hover:text-dark-primary select-none sticky left-0 bg-slate-50 z-10"
-                    >
-                      Class
-                    </th>
-                    <th
-                      onClick={() => handleSort('subjectName')}
-                      className="py-3 px-3 cursor-pointer hover:text-dark-primary select-none"
-                    >
-                      Subject
-                    </th>
-                    <th className="py-3 px-3 text-right">
-                      {baseSchedule.name} (Std Dev)
-                    </th>
-                    <th className="py-3 px-3 text-right">
-                      {compareSchedule.name} (Std Dev)
-                    </th>
-                    <th
-                      onClick={() => handleSort('delta')}
-                      className="py-3 px-4 cursor-pointer hover:text-dark-primary select-none text-right"
-                    >
-                      Delta (Change)
-                    </th>
-                    <th className="py-3 px-4 text-center">Trend Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {sortedRows.map((row) => (
-                    <tr key={row.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-2.5 px-4 font-bold text-dark-primary sticky left-0 bg-white z-10">
-                        {row.className}
-                      </td>
-                      <td className="py-2.5 px-3 font-semibold text-dark-primary">
-                        {row.subjectName}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-extrabold text-indigo-700 bg-indigo-50/20">
-                        {row.stdDevA !== null ? `${row.stdDevA} pts` : '—'}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-extrabold text-pink-700 bg-pink-50/20">
-                        {row.stdDevB !== null ? `${row.stdDevB} pts` : '—'}
-                      </td>
-                      <td className="py-2.5 px-4 text-right font-black">
-                        {row.delta !== null ? (
-                          <span
-                            className={
-                              row.delta < 0
-                                ? 'text-emerald-600'
-                                : row.delta > 0
-                                ? 'text-rose-600'
-                                : 'text-slate-600'
-                            }
-                          >
-                            {row.delta > 0 ? `+${row.delta}` : row.delta} pts
-                          </span>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                      <td className="py-2.5 px-4 text-center">
-                        {row.delta !== null ? (
-                          row.delta < 0 ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                              <i className="fas fa-arrow-down text-[9px]" /> Consistency Improved
-                            </span>
-                          ) : row.delta > 0 ? (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-200">
-                              <i className="fas fa-arrow-up text-[9px]" /> Variance Increased
-                            </span>
-                          ) : (
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                              No Change
-                            </span>
-                          )
-                        ) : (
-                          <span className="text-slate-400 text-[11px]">Incomplete Data</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           </div>
         </>
       )}

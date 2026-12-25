@@ -1,191 +1,231 @@
 // src/components/examinations/analysis/stdDevActionPlan.js
 
 /**
- * Bilingual (English & Urdu) copy for the Review & Action Guide and Priority Highlights.
+ * Bilingual (English & Urdu) copy for the Deviation Heatmap Review & Action Guide,
+ * Priority Highlights, and Cell Action Plan modal.
+ *
+ * 4 Meaningful Color Families (Blue removed):
+ *  - Green  -> Continue / Enrich
+ *  - Amber  -> Monitor / Targeted support
+ *  - Red    -> Remedial teaching
+ *  - Purple -> Whole-class re-teaching
+ *
+ * 3 x 3 Classification (Pass = 50%):
+ *  - Strong (>=75%):   Tight = Mastery | Moderate = Strong, some spread | Wide = Top-heavy split (Amber)
+ *  - Passing (50-74%): Tight = Steady pass | Moderate = Uneven understanding (Amber) | Wide = High-risk gap (Red)
+ *  - Failing (<50%):   Tight = Whole-class re-teach (Purple) | Moderate = Failing & uneven (Orange/Red) | Wide = Critical (Dark Red)
  */
 export const REVIEW_GUIDE_CONTENT = {
   en: {
     guideButtonOpen: 'Review & Action Guide',
     guideButtonClose: 'Hide Guide',
-    guideTitle: 'How to Read This Heatmap (Simple Guide)',
-    guideIntroPrefix: 'Think of each number as the',
-    guideIntroHighlight: '"Marks Gap"',
+    guideTitle: 'How to Read This Deviation Heatmap (3 × 3 Matrix · Pass = 50%)',
+    guideIntroPrefix: 'Every cell combines',
+    guideIntroHighlight: 'Class Avg % × Peer Marks Gap (A1 vs B1 & Peer C1)',
     guideIntroBody:
-      'inside a class: a small number means most students got similar marks (moving together), while a large number means scores are far apart (some scored very high, others very low).',
+      'across four clear color families — with B.Avg (Bottom 35%, max 15) as a floor check — so teachers immediately know both performance and the exact next teaching action.',
     cards: {
       green: {
-        title: 'Green — Moving Together',
+        title: 'Green — Good Performance',
+        actionBadge: 'Continue / Enrich',
         bullets: [
-          { lead: 'Dark Green (>75% avg):', text: 'Everyone learned well — recognize & share best practices.' },
-          { lead: 'Medium Green (51–75%):', text: 'Steady progress — push the class toward mastery.' },
-          { lead: 'Pale Green + Warning (≤50%):', text: 'Everyone struggled together — re-teach core chapters to the whole class.' },
+          { lead: 'Mastery (≥75% Avg, Tight Gap):', text: 'Whole class excelling together — enrich & share best practices.' },
+          { lead: 'Strong, some spread (≥75% Avg, Moderate Gap):', text: 'Strong average with mild spread — keep lower tail steady.' },
+          { lead: 'Steady pass (50–74.9% Avg, Tight Gap):', text: 'Consistent passing performance — push toward 75%+ mastery.' },
         ],
       },
-      red: {
-        title: 'Red — Big Marks Gap',
-        body: 'Some students scored very high while others fell far behind. Dark Red means a severe gap (≥20) or low average (≤50%).',
-        actionLead: 'Action:',
-        actionText: 'Give targeted small-group coaching to low scorers without slowing top performers.',
-      },
       amber: {
-        title: 'Amber — Subject Gap',
-        body: 'This class is generally steady, but has a wider gap in this subject than other classes did.',
+        title: 'Amber — Caution / Attention',
+        actionBadge: 'Monitor / Targeted support',
+        body: 'Top-heavy split (≥75% Avg, Wide Gap) or Uneven understanding (50–74.9% Avg, Moderate Gap). Overall average passes, but some learners are lagging behind peers.',
         actionLead: 'Action:',
-        actionText: 'Compare teaching approach, revision notes, and pacing with Green sections in this subject.',
+        actionText: 'Monitor bottom 35% (B.Avg), provide targeted revision, and compare pacing with Green peer classes.',
       },
-      blue: {
-        title: 'Blue — Tough Subject',
-        body: 'This subject had a wide gap institution-wide, and this class actually handled it better than most classes.',
+      red: {
+        title: 'Red — Intervention Required',
+        actionBadge: 'Remedial teaching',
+        body: 'High-risk gap (50–74.9% Avg, Wide Gap), Failing & uneven (<50% Avg, Moderate Gap), or Critical (<50% Avg, Wide Gap).',
         actionLead: 'Action:',
-        actionText: 'Monitor bottom students and review paper difficulty & syllabus pacing across the whole institution.',
+        actionText: 'Run structured small-group remedial teaching for students below 50% without slowing top performers.',
+      },
+      purple: {
+        title: 'Blue — Special Teaching Action',
+        actionBadge: 'Whole-class re-teaching',
+        body: 'Whole-class re-teach (<50% Avg, Tight Gap). Almost the entire class struggled together — this calls for a different teaching approach, not just individual tutoring.',
+        actionLead: 'Action:',
+        actionText: 'Re-teach core chapters to the entire class step-by-step and run a short diagnostic re-test before moving on.',
       },
     },
     patterns: {
       rowTag: 'Row Alert',
-      rowLead: 'Whole / Mostly Red Row (Class):',
-      rowText: 'Wide mix of fast & slow learners across most subjects → Class teacher review (attendance, mentoring, section balance).',
+      rowLead: 'Mostly Red / Blue Row (Class):',
+      rowText: 'Repeated below-50% scores or wide splits across subjects → Class teacher review (attendance, mentoring, section balance).',
       colTag: 'Col Alert',
-      colLead: 'Whole / Mostly Red Column (Subject):',
-      colText: 'Gap appears across many classes → Department / Exam Coordinator review (paper fairness, marking scheme, syllabus).',
+      colLead: 'Mostly Red / Blue Column (Subject):',
+      colText: 'Issue appears across multiple classes in the Peer Group → Department / Exam Coordinator review (paper fairness, marking scheme, syllabus).',
     },
     highlights: {
       title: 'Priority Review & Action Highlights',
       subtitle: 'Auto-detected patterns to review first. Click any cell tag below to open its action plan.',
-      reteachTitle: 'Whole-Class Re-teach',
-      reteachDesc: 'Green box with low average (≤ 50%) — everyone struggled together. Re-teach core topics to the entire class.',
-      rowsTitle: 'High-Gap Classes / Rows',
-      rowsDesc: 'Most subjects in these classes are Red — indicates a wide mix of fast & slow learners. Arrange a class-teacher review.',
-      colsTitle: 'High-Gap Subjects / Columns',
-      colsDesc: 'High spread across multiple classes — review exam paper difficulty, marking scheme, and syllabus pacing institution-wide.',
-      criticalTitle: 'Critical Gap Cells',
-      criticalDesc: 'Dark Red boxes (Gap ≥ 20 or Avg ≤ 50%) — top priority for small-group remedial coaching.',
+      reteachTitle: 'Whole-Class Re-teach (Blue)',
+      reteachDesc: 'Tight gap with Avg < 50% — everyone struggled together. Re-teach core topics to the entire class.',
+      rowsTitle: 'High-Risk Classes / Rows',
+      rowsDesc: 'Most subjects in these classes are Red or Blue (Re-teach) — arrange a class-teacher review.',
+      colsTitle: 'High-Risk Subjects / Columns',
+      colsDesc: 'Intervention needed across multiple peer classes — review exam paper difficulty, marking scheme, and syllabus pacing.',
+      criticalTitle: 'Critical Cells (Dark Red)',
+      criticalDesc: 'Failing average (<50%) combined with wide marks split — urgent remedial intervention required.',
       moreSuffix: 'more',
     },
     modal: {
       headerTag: 'Review & Action Plan',
+      teacherActionLabel: 'Recommended Teaching Action',
       metrics: {
         marksGap: 'Marks Gap',
-        classAvg: 'Class Avg',
-        subjAvg: 'Subj Avg',
-        meanMark: 'Mean Mark',
-        meanSub: 'Class Avg',
+        classAvg: 'Class Gap',
+        subjAvg: 'Peer Subj Gap',
+        meanMark: 'Avg %',
+        meanSub: 'Pass: 50%',
         range: 'Score Range',
         rangeSub: 'Min–Max',
-        below50: '≤ 50%',
+        below50: '< 50% (Fail)',
         students: 'Students',
+        bottomGroup: 'B.Avg (35%)',
       },
       actionPlanTitle: 'Recommended Action Plan',
-      rulePrefix: 'Rule:',
+      rulePrefix: 'Basis:',
       evaluatedPrefix: 'Evaluated:',
-      evaluatedUnit: 'students',
+      evaluatedUnit: 'present students',
       close: 'Close',
     },
   },
   ur: {
     guideButtonOpen: 'جائزہ اور عملی رہنمائی',
     guideButtonClose: 'رہنمائی چھپائیں',
-    guideTitle: 'اس ہیٹ میپ کو سمجھنے کا آسان طریقہ (رہنمائی)',
-    guideIntroPrefix: 'ہر خانے میں موجود عدد کو جماعت کے اندر',
-    guideIntroHighlight: '«نمبروں کا فرق»',
+    guideTitle: 'ڈیوی ایشن ہیٹ میپ سمجھنے کا آسان طریقہ (3 × 3 میٹرکس · کامیابی: 50%)',
+    guideIntroPrefix: 'ہر خانہ دو بنیادی اشاروں کو ملاتا ہے:',
+    guideIntroHighlight: 'جماعت کا اوسط % × ہم عمر نمبروں کا فرق (A1 بمقابلہ B1 اور Peer C1)',
     guideIntroBody:
-      'سمجھیں: چھوٹا عدد بتاتا ہے کہ زیادہ تر طلبہ کے نمبر ایک دوسرے کے قریب ہیں (پوری جماعت ساتھ چل رہی ہے)، جبکہ بڑا عدد بتاتا ہے کہ نمبروں میں بڑا فاصلہ ہے (کچھ بہت اچھے نمبر لا رہے ہیں اور کچھ کافی پیچھے ہیں)۔',
+      '— چار واضح رنگوں کے ساتھ (اور B.Avg بطور نچلے 35% طلبہ کی جانچ)، تاکہ استاد فوراً کارکردگی اور اگلا تدریسی قدم سمجھ سکے۔',
     cards: {
       green: {
-        title: 'سبز — پوری جماعت ساتھ چل رہی ہے',
+        title: 'سبز — عمدہ و تسلی بخش کارکردگی',
+        actionBadge: 'جاری رکھیں / مزید بہتر بنائیں',
         bullets: [
-          { lead: 'گہرا سبز (اوسط 75% سے زیادہ):', text: 'تقریباً سبھی طلبہ نے اچھی کارکردگی دکھائی — کامیاب طریقۂ تدریس دوسرے اساتذہ کے ساتھ بانٹیں۔' },
-          { lead: 'درمیانہ سبز (اوسط 51–75%):', text: 'کارکردگی متوازن ہے — مشق اور رہنمائی کے ذریعے جماعت کو مزید بلند معیار تک لے جائیں۔' },
-          { lead: 'ہلکا سبز + انتباہ (اوسط 50% یا کم):', text: 'پوری جماعت کو دشواری پیش آئی — بنیادی اسباق پوری جماعت کو دوبارہ پڑھائیں۔' },
+          { lead: 'Mastery (اوسط ≥75%، کم فرق):', text: 'پوری جماعت ساتھ مل کر نمایاں کارکردگی دکھا رہی ہے۔' },
+          { lead: 'Strong, some spread (اوسط ≥75%، درمیانہ فرق):', text: 'مضبوط اوسط کے ساتھ ہلکا فرق — کمزور طلبہ پر نظر رکھیں۔' },
+          { lead: 'Steady pass (اوسط 50–74.9%، کم فرق):', text: 'متوازن کامیابی — جماعت کو 75%+ تک لے جائیں۔' },
         ],
       },
-      red: {
-        title: 'سرخ — نمبروں میں بڑا فرق',
-        body: 'کچھ طلبہ بہت اچھے نمبر لا رہے ہیں جبکہ کئی طلبہ کافی پیچھے رہ گئے ہیں۔ گہرا سرخ شدید فرق (20 یا زیادہ) یا کم اوسط (≤50%) کو ظاہر کرتا ہے۔',
-        actionLead: 'عملی اقدام:',
-        actionText: 'کمزور طلبہ کے لیے الگ مختصر گروپ میں خصوصی مشق اور رہنمائی کا انتظام کریں، تاکہ نمایاں طلبہ کی رفتار متاثر نہ ہو۔',
-      },
       amber: {
-        title: 'نارنجی — اس مضمون میں زیادہ فرق',
-        body: 'یہ جماعت عمومی طور پر متوازن ہے، لیکن اس مخصوص مضمون میں دوسری جماعتوں کے مقابلے میں نمبروں کا فرق زیادہ ہے۔',
+        title: 'نارنجی — احتیاط / توجہ درکار',
+        actionBadge: 'نگرانی / مخصوص معاونت',
+        body: 'Top-heavy split (≥75% اوسط، بڑا فرق) یا Uneven understanding (50–74.9% اوسط، درمیانہ فرق)۔ مجموعی اوسط کامیاب ہے مگر چند طلبہ پیچھے رہ رہے ہیں۔',
         actionLead: 'عملی اقدام:',
-        actionText: 'اس مضمون میں سبز نتائج والی جماعتوں کے اساتذہ کے ساتھ طریقۂ تدریس، دہرائی اور رفتار کا موازنہ کریں۔',
+        actionText: 'نچلے 35% طلبہ (B.Avg) کی نگرانی اور مخصوص دہرائی کروائیں۔',
       },
-      blue: {
-        title: 'نیلا — ادارے بھر میں مشکل مضمون',
-        body: 'اس مضمون میں ادارے کی کئی جماعتوں میں بڑا فرق آیا ہے، تاہم اس جماعت نے دوسری جماعتوں کے مقابلے میں بہتر کارکردگی دکھائی۔',
+      red: {
+        title: 'سرخ — فوری تعلیمی مداخلت درکار',
+        actionBadge: 'ریمیڈیل تدریس',
+        body: 'High-risk gap (50–74.9% اوسط، بڑا فرق)، Failing & uneven (<50% اوسط، درمیانہ فرق)، یا Critical (<50% اوسط، بڑا فرق)۔',
         actionLead: 'عملی اقدام:',
-        actionText: 'کم نمبر لانے والے چند طلبہ پر نظر رکھیں اور پورے ادارے کی سطح پر پرچے کے معیار اور نصاب کی رفتار کا جائزہ لیں۔',
+        actionText: '50% سے کم نمبر لانے والے طلبہ کے لیے الگ مختصر گروپ میں ریمیڈیل تدریس کا انتظام کریں۔',
+      },
+      purple: {
+        title: 'نیلا — خصوصی تدریسی اقدام',
+        actionBadge: 'پوری جماعت کو دوبارہ پڑھائیں',
+        body: 'Whole-class re-teach (<50% اوسط، کم فرق)۔ تقریباً پوری جماعت کو ایک ساتھ دشواری پیش آئی — اس کے لیے مختلف اندازِ تدریس درکار ہے۔',
+        actionLead: 'عملی اقدام:',
+        actionText: 'بنیادی ابواب پوری جماعت کو نئے انداز سے دوبارہ پڑھائیں اور مختصر جائزہ ٹیسٹ لیں۔',
       },
     },
     patterns: {
       rowTag: 'قطار کا انتباہ',
-      rowLead: 'پوری یا زیادہ تر قطار سرخ (جماعت):',
-      rowText: 'زیادہ تر مضامین میں تیز اور کمزور طلبہ کا بڑا فرق موجود ہے ← کلاس ٹیچر حاضری، رہنمائی اور سیکشن کے توازن کا جائزہ لیں۔',
+      rowLead: 'زیادہ تر سرخ / نیلا قطار (جماعت):',
+      rowText: 'زیادہ تر مضامین میں 50% سے کم اوسط یا بڑا فرق ← کلاس ٹیچر حاضری، رہنمائی اور توازن کا جائزہ لیں۔',
       colTag: 'کالم کا انتباہ',
-      colLead: 'پورا یا زیادہ تر کالم سرخ (مضمون):',
-      colText: 'متعدد جماعتوں میں یہی فرق نظر آ رہا ہے ← شعبہ اور امتحانی کوآرڈینیٹر پرچے کے معیار، مارکنگ اور نصاب کا جائزہ لیں۔',
+      colLead: 'زیادہ تر سرخ / نیلا کالم (مضمون):',
+      colText: 'Peer Group کی متعدد جماعتوں میں یہی مسئلہ ہے ← شعبہ اور امتحانی کوآرڈینیٹر پرچے کے معیار اور نصاب کا جائزہ لیں۔',
     },
     highlights: {
       title: 'اہم جائزہ اور فوری عملی نکات',
       subtitle: 'خودکار طور پر شناخت شدہ اہم نکات — تفصیلی عملی منصوبہ دیکھنے کے لیے کسی بھی خانے پر کلک کریں۔',
-      reteachTitle: 'پوری جماعت کو دوبارہ پڑھانے کی ضرورت',
-      reteachDesc: 'ہلکا سبز خانہ کم اوسط (≤ 50%) کے ساتھ — پوری جماعت کو دشواری ہوئی۔ اہم ابواب دوبارہ پڑھائیں۔',
-      rowsTitle: 'زیادہ فرق والی جماعتیں (قطاریں)',
-      rowsDesc: 'ان جماعتوں کے زیادہ تر مضامین سرخ ہیں — تیز اور کمزور طلبہ کا بڑا فرق ہے۔ کلاس ٹیچر کے ساتھ جائزہ لیں۔',
-      colsTitle: 'زیادہ فرق والے مضامین (کالم)',
-      colsDesc: 'متعدد جماعتوں میں بڑا فرق — پورے ادارے کی سطح پر پرچے کی دشواری، مارکنگ اور نصاب کا جائزہ لیں۔',
-      criticalTitle: 'فوری توجہ کے مستحق خانے (گہرا سرخ)',
-      criticalDesc: 'گہرے سرخ خانے (فرق ≥ 20 یا اوسط ≤ 50%) — کمزور طلبہ کے لیے فوری خصوصی کوچنگ کی اولین ترجیح۔',
+      reteachTitle: 'پوری جماعت کو دوبارہ پڑھائیں (نیلا)',
+      reteachDesc: 'کم فرق کے ساتھ اوسط 50% سے کم — پوری جماعت کو دشواری ہوئی۔ اہم ابواب دوبارہ پڑھائیں۔',
+      rowsTitle: 'زیادہ توجہ والی جماعتیں (قطاریں)',
+      rowsDesc: 'ان جماعتوں کے زیادہ تر مضامین سرخ یا نیلے (دوبارہ تدریس) ہیں — کلاس ٹیچر کے ساتھ جائزہ لیں۔',
+      colsTitle: 'زیادہ توجہ والے مضامین (کالم)',
+      colsDesc: 'متعدد ہم عمر جماعتوں میں مداخلت درکار ہے — پرچے کی دشواری، مارکنگ اور نصاب کا جائزہ لیں۔',
+      criticalTitle: 'شدید توجہ کے مستحق خانے (Critical)',
+      criticalDesc: '50% سے کم اوسط اور بڑا فرق — فوری ریمیڈیل تدریس کی اولین ترجیح۔',
       moreSuffix: 'مزید',
     },
     modal: {
       headerTag: 'جائزہ اور عملی منصوبہ',
+      teacherActionLabel: 'تجویز کردہ تدریسی اقدام',
       metrics: {
         marksGap: 'نمبروں کا فرق',
         classAvg: 'جماعت کا فرق',
-        subjAvg: 'مضمون کا فرق',
-        meanMark: 'اوسط نمبر',
-        meanSub: 'جماعت کا اوسط',
+        subjAvg: 'ہم عمر مضمون فرق',
+        meanMark: 'اوسط %',
+        meanSub: 'کامیابی: 50%',
         range: 'نمبروں کی حد',
         rangeSub: 'کم تا زیادہ',
-        below50: '50% یا کم',
+        below50: '< 50% (ناکام)',
         students: 'طلبہ',
+        bottomGroup: 'B.Avg (نچلے 35%)',
       },
       actionPlanTitle: 'تجویز کردہ عملی منصوبہ',
-      rulePrefix: 'اصول:',
-      evaluatedPrefix: 'جانچے گئے طلبہ:',
-      evaluatedUnit: 'طلبہ',
+      rulePrefix: 'بنیاد:',
+      evaluatedPrefix: 'جانچے گئے:',
+      evaluatedUnit: 'حاضر طلبہ',
       close: 'بند کریں',
     },
   },
 };
 
 /**
- * Color shade & status classification for Standard Deviation Heatmap cells.
+ * Bottom 35% average of present students (max cap 15, min 1 when count > 0).
+ */
+export const computeBottomGroupStats = (markPcts) => {
+  if (!markPcts || markPcts.length === 0) {
+    return { bottomAvg: null, bottomCount: 0 };
+  }
+  const count = markPcts.length;
+  const bottomCount = Math.min(count, 15, Math.max(1, Math.round(count * 0.35)));
+  const sorted = [...markPcts].sort((a, b) => a - b);
+  const slice = sorted.slice(0, bottomCount);
+  const bottomAvg = Math.round((slice.reduce((acc, v) => acc + v, 0) / slice.length) * 10) / 10;
+  return { bottomAvg, bottomCount };
+};
+
+/**
+ * Exact 3 x 3 Pastel Classification Matrix (Pass = 50%, Blue removed, 4 color families):
  *
- * Metrics:
- *  - A1: Students Std Dev for this Class × Subject (the "Marks Gap")
- *  - B1: Class Std Dev (average of A1 across subjects in this class)
- *  - C1: Subject Std Dev (average of A1 across classes in this subject)
- *  - meanMark: Class Mean % for this Class × Subject (used to distinguish high/mid/low shades)
- *
- * Shade bands match the school's ExamMarkDistributionTab bands:
- *  - Low Average:       <= 50%
- *  - Satisfactory Avg:  51% - 75%
- *  - High Average:      > 75%
+ *  Avg \ Gap        | Tight Gap                  | Moderate Gap                 | Wide Gap
+ *  -----------------+----------------------------+------------------------------+---------------------------
+ *  Strong (>=75%)   | Mastery (#DCFCE7/#166534)  | Strong, some spread          | Top-heavy split
+ *                   |                            | (#ECFCCB/#3F6212)            | (#FEF3C7/#92400E)
+ *  Passing (50-74%) | Steady pass                | Uneven understanding         | High-risk gap
+ *                   | (#D1FAE5/#065F46)          | (#FEF3C7/#92400E)            | (#FEE2E2/#991B1B)
+ *  Failing (<50%)   | Whole-class re-teach       | Failing & uneven             | Critical
+ *                   | (#EDE9FE/#5B21B6)          | (#FED7AA/#9A3412)            | (#FECACA/#7F1D1D)
  */
 export const evaluateStdDevStatus = (
   A1,
   B1,
   C1,
   allowThresholdOverride = true,
-  meanMark = null
+  meanMark = null,
+  bottomAvg = null
 ) => {
   if (A1 === null || A1 === undefined || isNaN(A1)) {
     return {
       color: 'neutral',
       code: 'NONE',
       shade: 'neutral',
+      bgHex: '#F1F5F9',
+      textHex: '#64748B',
       bgClass: 'bg-slate-100 hover:bg-slate-200/80 text-slate-400',
       borderClass: 'border-slate-200',
       badgeClass: 'bg-slate-200 text-slate-700',
@@ -194,246 +234,322 @@ export const evaluateStdDevStatus = (
       modalFormulaBgClass: 'bg-slate-200/80 text-slate-800',
       subTextClass: 'text-slate-400',
       showCautionIcon: false,
+      cellTag: '—',
       label: 'No Data',
       shadeLabel: 'No Data',
       shadeLabelUr: 'کوئی ڈیٹا نہیں',
+      teacherAction: 'No data',
+      teacherActionUr: 'کوئی ڈیٹا نہیں',
+      actionIcon: 'fa-minus',
       laymanTitle: 'No marks recorded for this class and subject',
       ruleFormula: 'No marks recorded',
     };
   }
 
   const hasMean = meanMark !== null && meanMark !== undefined && !isNaN(meanMark);
-  const isLowAvg = hasMean && meanMark <= 50;
-  const isHighAvg = hasMean && meanMark > 75;
+  const hasBottom = bottomAvg !== null && bottomAvg !== undefined && !isNaN(bottomAvg);
+  const isFailingAvg = hasMean && meanMark < 50;
+  const isStrongAvg = hasMean && meanMark >= 75;
+  const isFloorFailing = hasBottom && bottomAvg < 50;
 
-  const hasAggregates = B1 !== null && B1 !== undefined && C1 !== null && C1 !== undefined;
+  const hasAggregates =
+    B1 !== null && B1 !== undefined && C1 !== null && C1 !== undefined;
   const isLowerBoth = hasAggregates && A1 <= B1 && A1 <= C1;
   const isHigherBoth = hasAggregates && A1 >= B1 && A1 >= C1;
-  const isLowerClassHigherSub = hasAggregates && A1 <= B1 && A1 >= C1;
+  const isTightGap =
+    isLowerBoth || (allowThresholdOverride && A1 <= 5.0 && !isHigherBoth) || !hasAggregates;
+  const isWideGap = isHigherBoth && !(allowThresholdOverride && A1 <= 5.0);
 
-  // ── 1. GREEN: Consistent (students scored close together) ──
-  if (isLowerBoth || (allowThresholdOverride && A1 <= 5.0 && !isHigherBoth) || !hasAggregates) {
-    const ruleFormula = !hasAggregates
-      ? 'Optimal Distribution'
-      : isLowerBoth
-        ? 'A1 ≤ B1 (Class) and A1 ≤ C1 (Subject)'
-        : 'A1 ≤ 5.0 (Low Marks Gap Threshold)';
+  const gapRule = !hasAggregates
+    ? 'Tight Gap (single-peer baseline)'
+    : isTightGap
+      ? isLowerBoth
+        ? 'Tight Gap (A1 ≤ B1 & Peer C1)'
+        : 'Tight Gap (A1 ≤ 5.0)'
+      : isWideGap
+        ? 'Wide Gap (A1 ≥ B1 & Peer C1)'
+        : 'Moderate Gap (Mixed vs B1 / Peer C1)';
 
-    if (isLowAvg) {
+  // ── ROW 1: FAILING (< 50%) ──
+  if (isFailingAvg) {
+    if (isTightGap) {
+      // Whole-class re-teach: #3399FF / #082F49
       return {
-        color: 'green',
-        code: 'GREEN',
-        shade: 'green-low',
-        bgClass:
-          'bg-emerald-200 hover:bg-emerald-300 text-emerald-950 font-black ring-2 ring-inset ring-amber-500',
-        borderClass: 'border-amber-500',
-        badgeClass: 'bg-emerald-200 text-emerald-950 border border-amber-500',
-        modalCardClass: 'bg-emerald-100 border-amber-500 text-emerald-950',
-        modalMutedTextClass: 'text-emerald-900',
-        modalFormulaBgClass: 'bg-white/70 text-emerald-950 border border-emerald-300',
-        subTextClass: 'text-emerald-900/85',
+        color: 'purple',
+        code: 'PURPLE',
+        shade: 'purple-reteach',
+        bgHex: '#3399FF',
+        textHex: '#082F49',
+        bgClass: 'bg-[#3399FF] hover:bg-[#1A8CFF] text-[#082F49] font-black',
+        borderClass: 'border-[#1A7FE6]',
+        badgeClass: 'bg-[#3399FF] text-[#082F49] border border-[#1A7FE6]',
+        modalCardClass: 'bg-[#3399FF] border-[#1A7FE6] text-[#082F49]',
+        modalMutedTextClass: 'text-[#082F49]/90',
+        modalFormulaBgClass: 'bg-white/30 text-[#082F49]',
+        subTextClass: 'text-[#082F49]/85',
         showCautionIcon: true,
-        label: 'Consistent · Low Avg (Re-teach)',
-        shadeLabel: 'Green — Low Avg (≤50%)',
-        shadeLabelUr: 'سبز — کم اوسط (≤50%) · دوبارہ پڑھائیں',
-        laymanTitle: 'Students struggled together — whole-class re-teach needed',
-        ruleFormula,
+        cellTag: 'Re-teach',
+        label: 'Whole-class re-teach',
+        shadeLabel: 'Whole-class re-teach',
+        shadeLabelUr: 'پوری جماعت کو دوبارہ پڑھائیں',
+        teacherAction: 'Whole-class re-teaching',
+        teacherActionUr: 'پوری جماعت کو دوبارہ پڑھائیں',
+        actionIcon: 'fa-chalkboard-user',
+        laymanTitle: 'Everyone struggled together below 50% — whole-class re-teaching needed',
+        ruleFormula: `Avg < 50% + ${gapRule}`,
       };
     }
 
-    if (isHighAvg) {
-      return {
-        color: 'green',
-        code: 'GREEN',
-        shade: 'green-high',
-        bgClass: 'bg-emerald-700 hover:bg-emerald-800 text-white font-black',
-        borderClass: 'border-emerald-800',
-        badgeClass: 'bg-emerald-700 text-white',
-        modalCardClass: 'bg-emerald-700 border-emerald-800 text-white',
-        modalMutedTextClass: 'text-emerald-100',
-        modalFormulaBgClass: 'bg-black/20 text-white',
-        subTextClass: 'text-emerald-100',
-        showCautionIcon: false,
-        label: 'Consistent · High Avg (Mastery)',
-        shadeLabel: 'Green — High Avg (>75%)',
-        shadeLabelUr: 'گہرا سبز — عمدہ اوسط (>75%)',
-        laymanTitle: 'Students are moving together with strong marks',
-        ruleFormula,
-      };
-    }
-
-    return {
-      color: 'green',
-      code: 'GREEN',
-      shade: 'green-mid',
-      bgClass: 'bg-emerald-500 hover:bg-emerald-600 text-white font-black',
-      borderClass: 'border-emerald-600',
-      badgeClass: 'bg-emerald-500 text-white',
-      modalCardClass: 'bg-emerald-600 border-emerald-700 text-white',
-      modalMutedTextClass: 'text-emerald-50',
-      modalFormulaBgClass: 'bg-black/20 text-white',
-      subTextClass: 'text-emerald-50',
-      showCautionIcon: false,
-      label: 'Consistent · Satisfactory Avg',
-      shadeLabel: 'Green — Moderate Avg (51–75%)',
-      shadeLabelUr: 'سبز — تسلی بخش اوسط (51–75%)',
-      laymanTitle: 'Students are moving together at a steady average',
-      ruleFormula,
-    };
-  }
-
-  // ── 2. RED: High Spread across BOTH Class & Subject ──
-  if (isHigherBoth) {
-    const isSevere = A1 >= 20 || isLowAvg;
-    const ruleFormula = 'A1 ≥ B1 (Class) and A1 ≥ C1 (Subject)';
-
-    if (isSevere) {
+    if (isWideGap) {
+      // Critical: #C00000 / #FFFFFF
       return {
         color: 'red',
         code: 'RED',
-        shade: 'red-severe',
-        bgClass: 'bg-rose-800 hover:bg-rose-900 text-white font-black',
-        borderClass: 'border-rose-950',
-        badgeClass: 'bg-rose-800 text-white',
-        modalCardClass: 'bg-rose-800 border-rose-950 text-white',
-        modalMutedTextClass: 'text-rose-100',
+        shade: 'red-critical',
+        bgHex: '#C00000',
+        textHex: '#FFFFFF',
+        bgClass: 'bg-[#C00000] hover:bg-[#A60000] text-[#FFFFFF] font-black',
+        borderClass: 'border-[#990000]',
+        badgeClass: 'bg-[#C00000] text-[#FFFFFF] border border-[#990000]',
+        modalCardClass: 'bg-[#C00000] border-[#990000] text-[#FFFFFF]',
+        modalMutedTextClass: 'text-white/90',
         modalFormulaBgClass: 'bg-black/25 text-white',
-        subTextClass: 'text-rose-100',
+        subTextClass: 'text-white/90',
         showCautionIcon: true,
-        label: isLowAvg ? 'Critical Gap · Low Avg' : 'Critical Gap (Severe Spread)',
-        shadeLabel: 'Dark Red — Critical Gap (A1≥20 or Avg≤50%)',
-        shadeLabelUr: 'گہرا سرخ — شدید فرق (فوری توجہ)',
-        laymanTitle: 'Urgent gap between top and struggling students',
-        ruleFormula,
+        cellTag: 'Critical',
+        label: 'Critical',
+        shadeLabel: 'Critical',
+        shadeLabelUr: 'شدید صورتحال (Critical)',
+        teacherAction: 'Remedial teaching',
+        teacherActionUr: 'ریمیڈیل تدریس (فوری)',
+        actionIcon: 'fa-life-ring',
+        laymanTitle: 'Failing average (<50%) with wide split — urgent intervention required',
+        ruleFormula: `Avg < 50% + ${gapRule}`,
       };
     }
 
+    // Failing & uneven: #FF0000 / #FFFFFF
     return {
       color: 'red',
       code: 'RED',
-      shade: 'red-standard',
-      bgClass: 'bg-rose-600 hover:bg-rose-700 text-white font-black',
-      borderClass: 'border-rose-700',
-      badgeClass: 'bg-rose-600 text-white',
-      modalCardClass: 'bg-rose-600 border-rose-700 text-white',
-      modalMutedTextClass: 'text-rose-100',
-      modalFormulaBgClass: 'bg-black/25 text-white',
-      subTextClass: 'text-rose-100',
-      showCautionIcon: false,
-      label: 'High Variance (Wide Gap)',
-      shadeLabel: 'Red — High Gap',
-      shadeLabelUr: 'سرخ — نمبروں میں بڑا فرق',
-      laymanTitle: 'Big gap between top and struggling students',
-      ruleFormula,
+      shade: 'red-failing',
+      bgHex: '#FF0000',
+      textHex: '#FFFFFF',
+      bgClass: 'bg-[#FF0000] hover:bg-[#E00000] text-[#FFFFFF] font-black',
+      borderClass: 'border-[#CC0000]',
+      badgeClass: 'bg-[#FF0000] text-[#FFFFFF] border border-[#CC0000]',
+      modalCardClass: 'bg-[#FF0000] border-[#CC0000] text-[#FFFFFF]',
+      modalMutedTextClass: 'text-white/90',
+      modalFormulaBgClass: 'bg-black/20 text-white',
+      subTextClass: 'text-white/90',
+      showCautionIcon: true,
+      cellTag: 'Failing',
+      label: 'Failing & uneven',
+      shadeLabel: 'Failing & uneven',
+      shadeLabelUr: 'کم اوسط اور ناہموار',
+      teacherAction: 'Remedial teaching',
+      teacherActionUr: 'ریمیڈیل تدریس',
+      actionIcon: 'fa-life-ring',
+      laymanTitle: 'Failing class average (<50%) with uneven understanding — significant learning difficulties',
+      ruleFormula: `Avg < 50% + ${gapRule}`,
     };
   }
 
-  // ── 3. AMBER: Subject Disparity (A1 <= B1 and A1 >= C1) ──
-  if (isLowerClassHigherSub) {
-    const ruleFormula = 'A1 ≤ B1 (Class) and A1 ≥ C1 (Subject)';
-
-    if (isLowAvg) {
+  // ── ROW 2: STRONG (≥ 75%) ──
+  if (isStrongAvg) {
+    if (isTightGap) {
+      // Mastery: #008000 / #FFFFFF
       return {
-        color: 'amber',
-        code: 'AMBER',
-        shade: 'amber-low',
-        bgClass: 'bg-amber-700 hover:bg-amber-800 text-white font-black',
-        borderClass: 'border-amber-800',
-        badgeClass: 'bg-amber-700 text-white',
-        modalCardClass: 'bg-amber-700 border-amber-800 text-white',
-        modalMutedTextClass: 'text-amber-100',
-        modalFormulaBgClass: 'bg-black/25 text-white',
-        subTextClass: 'text-amber-100',
-        showCautionIcon: true,
-        label: 'Subject Disparity · Low Avg',
-        shadeLabel: 'Dark Amber — Subject Gap + Low Avg',
-        shadeLabelUr: 'گہرا نارنجی — مضمون میں فرق اور کم اوسط',
-        laymanTitle: 'Wider gap than other classes, with low average marks',
-        ruleFormula,
+        color: 'green',
+        code: 'GREEN',
+        shade: 'green-mastery',
+        bgHex: '#008000',
+        textHex: '#FFFFFF',
+        bgClass: 'bg-[#008000] hover:bg-[#006B00] text-[#FFFFFF] font-black',
+        borderClass: 'border-[#006400]',
+        badgeClass: 'bg-[#008000] text-[#FFFFFF] border border-[#006400]',
+        modalCardClass: 'bg-[#008000] border-[#006400] text-[#FFFFFF]',
+        modalMutedTextClass: 'text-white/90',
+        modalFormulaBgClass: 'bg-black/20 text-white',
+        subTextClass: 'text-white/90',
+        showCautionIcon: isFloorFailing,
+        cellTag: 'Mastery',
+        label: 'Mastery',
+        shadeLabel: 'Mastery',
+        shadeLabelUr: 'عمدہ معیار (Mastery)',
+        teacherAction: 'Continue / Enrich',
+        teacherActionUr: 'جاری رکھیں / مزید بہتر بنائیں',
+        actionIcon: 'fa-circle-check',
+        laymanTitle: 'Whole class excelling together at 75%+ average',
+        ruleFormula: `Avg ≥ 75% + ${gapRule}`,
       };
     }
 
+    if (isWideGap) {
+      // Top-heavy split: #FFC000 / #422006
+      return {
+        color: 'amber',
+        code: 'AMBER',
+        shade: 'amber-top-heavy',
+        bgHex: '#FFC000',
+        textHex: '#422006',
+        bgClass: 'bg-[#FFC000] hover:bg-[#E6AC00] text-[#422006] font-black',
+        borderClass: 'border-[#D9A300]',
+        badgeClass: 'bg-[#FFC000] text-[#422006] border border-[#D9A300]',
+        modalCardClass: 'bg-[#FFC000] border-[#D9A300] text-[#422006]',
+        modalMutedTextClass: 'text-[#422006]/90',
+        modalFormulaBgClass: 'bg-black/10 text-[#422006]',
+        subTextClass: 'text-[#422006]/85',
+        showCautionIcon: isFloorFailing,
+        cellTag: 'Top-heavy',
+        label: 'Top-heavy split',
+        shadeLabel: 'Top-heavy split',
+        shadeLabelUr: 'اوپر کا رجحان (Top-heavy)',
+        teacherAction: 'Monitor / Targeted support',
+        teacherActionUr: 'نگرانی / مخصوص معاونت',
+        actionIcon: 'fa-eye',
+        laymanTitle: 'Strong average (≥75%), but wide split leaves lower-scoring students behind',
+        ruleFormula: `Avg ≥ 75% + ${gapRule}`,
+      };
+    }
+
+    // Strong, some spread: #00B050 / #052E16
     return {
-      color: 'amber',
-      code: 'AMBER',
-      shade: 'amber-standard',
-      bgClass: 'bg-amber-500 hover:bg-amber-600 text-white font-black',
-      borderClass: 'border-amber-600',
-      badgeClass: 'bg-amber-500 text-white',
-      modalCardClass: 'bg-amber-600 border-amber-700 text-white',
-      modalMutedTextClass: 'text-amber-50',
-      modalFormulaBgClass: 'bg-black/25 text-white',
-      subTextClass: 'text-amber-50',
-      showCautionIcon: false,
-      label: 'Moderate (Subject Disparity)',
-      shadeLabel: 'Amber — Subject Gap',
-      shadeLabelUr: 'نارنجی — مضمون میں نمایاں فرق',
-      laymanTitle: 'Wider gap in this subject than in other classes',
-      ruleFormula,
+      color: 'green',
+      code: 'GREEN',
+      shade: 'green-strong-spread',
+      bgHex: '#00B050',
+      textHex: '#052E16',
+      bgClass: 'bg-[#00B050] hover:bg-[#009945] text-[#052E16] font-black',
+      borderClass: 'border-[#008F40]',
+      badgeClass: 'bg-[#00B050] text-[#052E16] border border-[#008F40]',
+      modalCardClass: 'bg-[#00B050] border-[#008F40] text-[#052E16]',
+      modalMutedTextClass: 'text-[#052E16]/90',
+      modalFormulaBgClass: 'bg-black/10 text-[#052E16]',
+      subTextClass: 'text-[#052E16]/85',
+      showCautionIcon: isFloorFailing,
+      cellTag: 'Strong',
+      label: 'Strong, some spread',
+      shadeLabel: 'Strong, some spread',
+      shadeLabelUr: 'مضبوط اوسط، ہلکا فرق',
+      teacherAction: 'Continue / Enrich',
+      teacherActionUr: 'جاری رکھیں / مزید بہتر بنائیں',
+      actionIcon: 'fa-circle-check',
+      laymanTitle: 'Strong average (≥75%) with mild, manageable spread',
+      ruleFormula: `Avg ≥ 75% + ${gapRule}`,
     };
   }
 
-  // ── 4. BLUE: Class Disparity (A1 >= B1 and A1 <= C1) ──
-  const ruleFormula = 'A1 ≥ B1 (Class) and A1 ≤ C1 (Subject)';
-  if (isLowAvg) {
+  // ── ROW 3: PASSING (50% – 74.9%) ──
+  if (isTightGap) {
+    // Steady pass: #92D050 / #1A2E05
     return {
-      color: 'blue',
-      code: 'BLUE',
-      shade: 'blue-low',
-      bgClass: 'bg-blue-700 hover:bg-blue-800 text-white font-black',
-      borderClass: 'border-blue-800',
-      badgeClass: 'bg-blue-700 text-white',
-      modalCardClass: 'bg-blue-700 border-blue-800 text-white',
-      modalMutedTextClass: 'text-blue-100',
-      modalFormulaBgClass: 'bg-black/25 text-white',
-      subTextClass: 'text-blue-100',
-      showCautionIcon: true,
-      label: 'Class Disparity · Low Avg',
-      shadeLabel: 'Dark Blue — Tough Subject + Low Avg',
-      shadeLabelUr: 'گہرا نیلا — مشکل مضمون اور کم اوسط',
-      laymanTitle: 'Tough subject institution-wide, and this class average is low',
-      ruleFormula,
+      color: 'green',
+      code: 'GREEN',
+      shade: 'green-steady',
+      bgHex: '#92D050',
+      textHex: '#1A2E05',
+      bgClass: 'bg-[#92D050] hover:bg-[#82C040] text-[#1A2E05] font-black',
+      borderClass: 'border-[#7AB838]',
+      badgeClass: 'bg-[#92D050] text-[#1A2E05] border border-[#7AB838]',
+      modalCardClass: 'bg-[#92D050] border-[#7AB838] text-[#1A2E05]',
+      modalMutedTextClass: 'text-[#1A2E05]/90',
+      modalFormulaBgClass: 'bg-black/10 text-[#1A2E05]',
+      subTextClass: 'text-[#1A2E05]/85',
+      showCautionIcon: isFloorFailing,
+      cellTag: 'Steady pass',
+      label: 'Steady pass',
+      shadeLabel: 'Steady pass',
+      shadeLabelUr: 'متوازن کامیابی',
+      teacherAction: 'Continue / Enrich',
+      teacherActionUr: 'جاری رکھیں / مزید بہتر بنائیں',
+      actionIcon: 'fa-circle-check',
+      laymanTitle: 'Students are passing together at a steady average (50–74.9%)',
+      ruleFormula: `Avg 50–74.9% + ${gapRule}`,
     };
   }
 
+  if (isWideGap) {
+    // High-risk gap: #FF9999 / #7F1D1D
+    return {
+      color: 'red',
+      code: 'RED',
+      shade: 'red-high-risk',
+      bgHex: '#FF9999',
+      textHex: '#7F1D1D',
+      bgClass: 'bg-[#FF9999] hover:bg-[#FF8080] text-[#7F1D1D] font-black',
+      borderClass: 'border-[#F27979]',
+      badgeClass: 'bg-[#FF9999] text-[#7F1D1D] border border-[#F27979]',
+      modalCardClass: 'bg-[#FF9999] border-[#F27979] text-[#7F1D1D]',
+      modalMutedTextClass: 'text-[#7F1D1D]/90',
+      modalFormulaBgClass: 'bg-black/10 text-[#7F1D1D]',
+      subTextClass: 'text-[#7F1D1D]/85',
+      showCautionIcon: isFloorFailing,
+      cellTag: 'High-risk',
+      label: 'High-risk gap',
+      shadeLabel: 'High-risk gap',
+      shadeLabelUr: 'بڑا فرق (High-risk)',
+      teacherAction: 'Remedial teaching',
+      teacherActionUr: 'ریمیڈیل تدریس',
+      actionIcon: 'fa-life-ring',
+      laymanTitle: 'Passing average, but wide marks gap — students need remedial attention',
+      ruleFormula: `Avg 50–74.9% + ${gapRule}`,
+    };
+  }
+
+  // Moderate Gap + Passing -> Uneven: #FFC000 / #422006 (same as Top-heavy split)
   return {
-    color: 'blue',
-    code: 'BLUE',
-    shade: 'blue-standard',
-    bgClass: 'bg-blue-500 hover:bg-blue-600 text-white font-black',
-    borderClass: 'border-blue-600',
-    badgeClass: 'bg-blue-500 text-white',
-    modalCardClass: 'bg-blue-600 border-blue-700 text-white',
-    modalMutedTextClass: 'text-blue-50',
-    modalFormulaBgClass: 'bg-black/25 text-white',
-    subTextClass: 'text-blue-50',
-    showCautionIcon: false,
-    label: 'Moderate (Class Disparity)',
-      shadeLabel: 'Blue — Tougher Subject Institution-Wide',
-      shadeLabelUr: 'نیلا — ادارے بھر میں مشکل مضمون',
-      laymanTitle: 'Tougher subject institution-wide, but this class handled it okay',
-    ruleFormula,
+    color: 'amber',
+    code: 'AMBER',
+    shade: 'amber-uneven',
+    bgHex: '#FFC000',
+    textHex: '#422006',
+    bgClass: 'bg-[#FFC000] hover:bg-[#E6AC00] text-[#422006] font-black',
+    borderClass: 'border-[#D9A300]',
+    badgeClass: 'bg-[#FFC000] text-[#422006] border border-[#D9A300]',
+    modalCardClass: 'bg-[#FFC000] border-[#D9A300] text-[#422006]',
+    modalMutedTextClass: 'text-[#422006]/90',
+    modalFormulaBgClass: 'bg-black/10 text-[#422006]',
+    subTextClass: 'text-[#422006]/85',
+    showCautionIcon: isFloorFailing,
+    cellTag: 'Uneven',
+    label: 'Uneven understanding',
+    shadeLabel: 'Uneven understanding',
+    shadeLabelUr: 'ناہموار تفہیم',
+    teacherAction: 'Monitor / Targeted support',
+    teacherActionUr: 'نگرانی / مخصوص معاونت',
+    actionIcon: 'fa-eye',
+    laymanTitle: 'Passing average (50–74.9%) with uneven grasp — monitor and provide targeted support',
+    ruleFormula: `Avg 50–74.9% + ${gapRule}`,
   };
 };
 
 /**
- * Detect whole-row (class-wide), whole-column (subject-wide), low-average Green,
- * and severe Red patterns across the visible matrix.
+ * Detect whole-row (class-wide), whole-column (subject-wide), Purple whole-class re-teach,
+ * and Critical Red patterns across the visible matrix.
  */
 export const analyzeMatrixPatterns = ({
   targetClasses,
   targetSubjects,
   matrixData,
   allowThresholdOverride,
+  peerResolution = null,
 }) => {
   const classAlerts = {};
   const subjectAlerts = {};
-  const lowAvgGreenCells = [];
+  const subjectAlertsByPeerGroup = {}; // `${groupKey}_${subId}` -> alert
+  const reteachCells = [];
   const severeRedCells = [];
   const flaggedRows = [];
   const flaggedCols = [];
 
   const grandMean = matrixData.grandAverageStdDev || 0;
+  const getC1 = (clsId, subId) => {
+    if (typeof matrixData.getSubjectC1 === 'function') {
+      return matrixData.getSubjectC1(clsId, subId);
+    }
+    return matrixData.subjectStdDevs?.[String(subId)] ?? null;
+  };
 
   // Per-class row analysis
   targetClasses.forEach((cls) => {
@@ -441,40 +557,40 @@ export const analyzeMatrixPatterns = ({
     const B1 = matrixData.classStdDevs[clsId];
     let evaluatedCount = 0;
     let redCount = 0;
+    let purpleCount = 0;
     let greenCount = 0;
     let amberCount = 0;
-    let blueCount = 0;
-    let lowAvgGreenCount = 0;
 
     targetSubjects.forEach((sub) => {
       const cell = matrixData.cells[`${cls.id}_${sub.id}`];
       if (!cell || cell.A1 === null || cell.A1 === undefined) return;
-      const C1 = matrixData.subjectStdDevs[String(sub.id)];
+      const C1 = getC1(cls.id, sub.id);
       const status = evaluateStdDevStatus(
         cell.A1,
         B1,
         C1,
         allowThresholdOverride,
-        cell.meanMark
+        cell.meanMark,
+        cell.bottomAvg
       );
 
       evaluatedCount++;
       if (status.code === 'RED') redCount++;
+      else if (status.code === 'PURPLE') purpleCount++;
       else if (status.code === 'GREEN') greenCount++;
       else if (status.code === 'AMBER') amberCount++;
-      else if (status.code === 'BLUE') blueCount++;
 
-      if (status.shade === 'green-low') {
-        lowAvgGreenCount++;
-        lowAvgGreenCells.push({ cls, sub, cell, B1, C1, status });
+      if (status.code === 'PURPLE') {
+        reteachCells.push({ cls, sub, cell, B1, C1, status });
       }
-      if (status.shade === 'red-severe') {
+      if (status.shade === 'red-critical') {
         severeRedCells.push({ cls, sub, cell, B1, C1, status });
       }
     });
 
-    const redRatio = evaluatedCount > 0 ? redCount / evaluatedCount : 0;
-    const wideRatio = evaluatedCount > 0 ? (redCount + amberCount) / evaluatedCount : 0;
+    const riskCount = redCount + purpleCount;
+    const riskRatio = evaluatedCount > 0 ? riskCount / evaluatedCount : 0;
+    const wideRatio = evaluatedCount > 0 ? (riskCount + amberCount) / evaluatedCount : 0;
 
     let severity = null;
     let badgeLabel = null;
@@ -482,12 +598,12 @@ export const analyzeMatrixPatterns = ({
     let summary = null;
     let summaryUr = null;
 
-    if (evaluatedCount >= 2 && redRatio >= 0.6) {
+    if (evaluatedCount >= 2 && riskRatio >= 0.6) {
       severity = 'critical';
-      badgeLabel = redCount === evaluatedCount ? 'All Red Row' : 'High-Gap Row';
-      badgeLabelUr = redCount === evaluatedCount ? 'پوری قطار سرخ' : 'زیادہ فرق والی قطار';
-      summary = `${redCount} of ${evaluatedCount} subjects in ${cls.name} are Red (Class Avg Gap B1: ${B1}). This class has a wide mix of fast and slow learners across most subjects.`;
-      summaryUr = `جماعت ${cls.name} کے ${evaluatedCount} میں سے ${redCount} مضامین سرخ ہیں (جماعت کا اوسط فرق B1: ${B1})۔ اس جماعت کے زیادہ تر مضامین میں تیز اور کمزور طلبہ کے درمیان واضح فرق موجود ہے۔`;
+      badgeLabel = riskCount === evaluatedCount ? 'All High-Risk Row' : 'High-Risk Row';
+      badgeLabelUr = riskCount === evaluatedCount ? 'پوری قطار توجہ طلب' : 'زیادہ توجہ والی قطار';
+      summary = `${riskCount} of ${evaluatedCount} subjects in ${cls.name} are Red or Blue (Re-teach) (Class Avg Gap B1: ${B1}). Arrange a class-level review of foundational grasp, attendance, and support.`;
+      summaryUr = `جماعت ${cls.name} کے ${evaluatedCount} میں سے ${riskCount} مضامین سرخ یا نیلے (دوبارہ تدریس) ہیں (جماعت کا اوسط فرق B1: ${B1})۔ جماعت کی سطح پر بنیادی تفہیم، حاضری اور رہنمائی کا جائزہ لیں۔`;
     } else if (
       evaluatedCount >= 2 &&
       B1 !== null &&
@@ -497,18 +613,19 @@ export const analyzeMatrixPatterns = ({
       severity = 'watch';
       badgeLabel = 'Wide-Spread Row';
       badgeLabelUr = 'وسیع فرق والی قطار';
-      summary = `${cls.name} has an elevated overall Marks Gap (B1: ${B1} vs institution average ${grandMean}), with ${redCount + amberCount} of ${evaluatedCount} subjects showing above-average spread.`;
-      summaryUr = `جماعت ${cls.name} میں مجموعی نمبروں کا فرق زیادہ ہے (B1: ${B1} بمقابلہ ادارے کا اوسط ${grandMean})، اور ${evaluatedCount} میں سے ${redCount + amberCount} مضامین میں اوسط سے زیادہ فرق ہے۔`;
+      summary = `${cls.name} has an elevated overall Marks Gap (B1: ${B1} vs average ${grandMean}), with ${riskCount + amberCount} of ${evaluatedCount} subjects needing attention.`;
+      summaryUr = `جماعت ${cls.name} میں مجموعی نمبروں کا فرق زیادہ ہے (B1: ${B1} بمقابلہ اوسط ${grandMean})، اور ${evaluatedCount} میں سے ${riskCount + amberCount} مضامین توجہ طلب ہیں۔`;
     }
 
     const alert = {
       evaluatedCount,
       redCount,
+      purpleCount,
+      riskCount,
       greenCount,
       amberCount,
-      blueCount,
-      lowAvgGreenCount,
-      redRatio,
+      blueCount: 0,
+      redRatio: riskRatio,
       severity,
       badgeLabel,
       badgeLabelUr,
@@ -522,39 +639,40 @@ export const analyzeMatrixPatterns = ({
     }
   });
 
-  // Per-subject column analysis
-  targetSubjects.forEach((sub) => {
-    const subId = String(sub.id);
-    const C1 = matrixData.subjectStdDevs[subId];
+  // Helper to evaluate a subject strictly over a specific cohort of classes (e.g. one Peer Group)
+  const evaluateSubjectCohort = (sub, cohortClasses, cohortLabel = null, cohortC1 = null) => {
     let evaluatedCount = 0;
     let redCount = 0;
+    let purpleCount = 0;
     let greenCount = 0;
     let amberCount = 0;
-    let blueCount = 0;
-    let lowAvgGreenCount = 0;
 
-    targetClasses.forEach((cls) => {
+    cohortClasses.forEach((cls) => {
       const cell = matrixData.cells[`${cls.id}_${sub.id}`];
       if (!cell || cell.A1 === null || cell.A1 === undefined) return;
       const B1 = matrixData.classStdDevs[String(cls.id)];
+      const C1 = getC1(cls.id, sub.id);
       const status = evaluateStdDevStatus(
         cell.A1,
         B1,
         C1,
         allowThresholdOverride,
-        cell.meanMark
+        cell.meanMark,
+        cell.bottomAvg
       );
 
       evaluatedCount++;
       if (status.code === 'RED') redCount++;
+      else if (status.code === 'PURPLE') purpleCount++;
       else if (status.code === 'GREEN') greenCount++;
       else if (status.code === 'AMBER') amberCount++;
-      else if (status.code === 'BLUE') blueCount++;
-      if (status.shade === 'green-low') lowAvgGreenCount++;
     });
 
-    const redRatio = evaluatedCount > 0 ? redCount / evaluatedCount : 0;
-    const wideRatio = evaluatedCount > 0 ? (redCount + blueCount) / evaluatedCount : 0;
+    const riskCount = redCount + purpleCount;
+    const riskRatio = evaluatedCount > 0 ? riskCount / evaluatedCount : 0;
+    const wideRatio = evaluatedCount > 0 ? (riskCount + amberCount) / evaluatedCount : 0;
+    const scopePhrase = cohortLabel ? ` in ${cohortLabel}` : '';
+    const scopePhraseUr = cohortLabel ? ` (${cohortLabel} میں)` : '';
 
     let severity = null;
     let badgeLabel = null;
@@ -562,50 +680,128 @@ export const analyzeMatrixPatterns = ({
     let summary = null;
     let summaryUr = null;
 
-    if (evaluatedCount >= 2 && redRatio >= 0.6) {
+    if (evaluatedCount >= 2 && riskRatio >= 0.6) {
       severity = 'critical';
-      badgeLabel = redCount === evaluatedCount ? 'All Red Col' : 'High-Gap Subject';
-      badgeLabelUr = redCount === evaluatedCount ? 'پورا کالم سرخ' : 'زیادہ فرق والا مضمون';
-      summary = `${sub.name} is Red in ${redCount} of ${evaluatedCount} classes (Subject Avg Gap C1: ${C1}). This points to a subject-wide or exam paper issue rather than just one class.`;
-      summaryUr = `مضمون ${sub.name}، ${evaluatedCount} میں سے ${redCount} جماعتوں میں سرخ ہے (مضمون کا اوسط فرق C1: ${C1})۔ یہ کسی ایک جماعت کے بجائے مضمون یا امتحانی پرچے کی سطح کا مسئلہ ظاہر کرتا ہے۔`;
+      badgeLabel = riskCount === evaluatedCount ? 'All High-Risk Col' : 'High-Risk Subject';
+      badgeLabelUr = riskCount === evaluatedCount ? 'پورا کالم توجہ طلب' : 'زیادہ توجہ والا مضمون';
+      summary = `${sub.name} is Red or Blue (Re-teach) in ${riskCount} of ${evaluatedCount} peer classes${scopePhrase} (Peer Subject Gap C1: ${cohortC1 ?? '—'}). Review paper difficulty, syllabus pacing, and marking scheme.`;
+      summaryUr = `مضمون ${sub.name}${scopePhraseUr}، ${evaluatedCount} میں سے ${riskCount} ہم عمر جماعتوں میں سرخ یا نیلا (دوبارہ تدریس) ہے (مضمون کا فرق C1: ${cohortC1 ?? '—'})۔ پرچے کی دشواری، نصاب کی رفتار اور مارکنگ کا جائزہ لیں۔`;
     } else if (
       evaluatedCount >= 2 &&
-      C1 !== null &&
-      C1 >= Math.max(15, grandMean + 3) &&
+      cohortC1 !== null &&
+      cohortC1 >= Math.max(15, grandMean + 3) &&
       wideRatio >= 0.6
     ) {
       severity = 'watch';
-      badgeLabel = 'Institution-Wide Spread';
-      badgeLabelUr = 'ادارے بھر میں فرق';
-      summary = `${sub.name} has a high institution-wide Marks Gap (C1: ${C1} vs institution average ${grandMean}) across ${evaluatedCount} classes. Review question paper balance and syllabus pacing.`;
-      summaryUr = `مضمون ${sub.name} میں ادارے کی ${evaluatedCount} جماعتوں میں مجموعی فرق زیادہ ہے (C1: ${C1} بمقابلہ ادارے کا اوسط ${grandMean})۔ سوال نامے کے توازن اور نصاب کی رفتار کا جائزہ لیں۔`;
+      badgeLabel = 'Subject-Wide Spread';
+      badgeLabelUr = 'مضمون بھر میں فرق';
+      summary = `${sub.name} shows a wide Marks Gap (C1: ${cohortC1} vs average ${grandMean}) across ${evaluatedCount} peer classes${scopePhrase}. Review question balance and pacing.`;
+      summaryUr = `مضمون ${sub.name}${scopePhraseUr} میں ${evaluatedCount} ہم عمر جماعتوں میں مجموعی فرق زیادہ ہے (C1: ${cohortC1} بمقابلہ اوسط ${grandMean})۔ سوال نامے کے توازن اور رفتار کا جائزہ لیں۔`;
     }
 
-    const alert = {
+    return {
       evaluatedCount,
       redCount,
+      purpleCount,
+      riskCount,
       greenCount,
       amberCount,
-      blueCount,
-      lowAvgGreenCount,
-      redRatio,
+      blueCount: 0,
+      redRatio: riskRatio,
       severity,
       badgeLabel,
       badgeLabelUr,
       summary,
       summaryUr,
+      peerGroupName: cohortLabel,
     };
+  };
 
-    subjectAlerts[subId] = alert;
-    if (severity) {
-      flaggedCols.push({ sub, C1, alert });
+  // Group visible classes by Peer Group so subject alerts NEVER mix unrelated peer groups
+  const hasPeerGroups = Boolean(peerResolution?.hasConfiguredGroups);
+  const peerBuckets = {};
+  if (hasPeerGroups) {
+    targetClasses.forEach((cls) => {
+      const grp = peerResolution.classToGroupMap[String(cls.id)];
+      const grpKey = grp ? String(grp.id) : 'ungrouped';
+      if (!peerBuckets[grpKey]) {
+        peerBuckets[grpKey] = {
+          key: grpKey,
+          name: grp ? grp.name : 'Ungrouped',
+          classes: [],
+        };
+      }
+      peerBuckets[grpKey].classes.push(cls);
+    });
+  }
+
+  // Per-subject column analysis (scoped strictly per Peer Group when configured)
+  targetSubjects.forEach((sub) => {
+    const subId = String(sub.id);
+    const C1Display = matrixData.subjectStdDevs?.[subId] ?? null;
+
+    if (hasPeerGroups) {
+      let worstAlert = null;
+      Object.values(peerBuckets).forEach((bucket) => {
+        const peerC1 =
+          matrixData.peerSubjectStdDevs?.[`${bucket.key}_${subId}`] ?? C1Display;
+        const alert = evaluateSubjectCohort(sub, bucket.classes, bucket.name, peerC1);
+        subjectAlertsByPeerGroup[`${bucket.key}_${subId}`] = alert;
+
+        if (alert.severity) {
+          if (
+            !worstAlert ||
+            (alert.severity === 'critical' && worstAlert.severity !== 'critical')
+          ) {
+            worstAlert = alert;
+          }
+        }
+      });
+
+      const fallbackAlert = worstAlert || {
+        evaluatedCount: 0,
+        redCount: 0,
+        purpleCount: 0,
+        riskCount: 0,
+        greenCount: 0,
+        amberCount: 0,
+        blueCount: 0,
+        redRatio: 0,
+        severity: null,
+        badgeLabel: null,
+        badgeLabelUr: null,
+        summary: null,
+        summaryUr: null,
+      };
+      subjectAlerts[subId] = fallbackAlert;
+      if (worstAlert?.severity) {
+        flaggedCols.push({ sub, C1: C1Display, alert: worstAlert });
+      }
+    } else {
+      const alert = evaluateSubjectCohort(sub, targetClasses, null, C1Display);
+      subjectAlerts[subId] = alert;
+      if (alert.severity) {
+        flaggedCols.push({ sub, C1: C1Display, alert });
+      }
     }
   });
+
+  const getSubjectAlert = (clsId, subId) => {
+    if (hasPeerGroups) {
+      const grp = peerResolution.classToGroupMap[String(clsId)];
+      const grpKey = grp ? String(grp.id) : 'ungrouped';
+      return subjectAlertsByPeerGroup[`${grpKey}_${subId}`] || null;
+    }
+    return subjectAlerts[String(subId)] || null;
+  };
 
   return {
     classAlerts,
     subjectAlerts,
-    lowAvgGreenCells,
+    subjectAlertsByPeerGroup,
+    getSubjectAlert,
+    reteachCells,
+    lowAvgGreenCells: reteachCells,
     severeRedCells,
     flaggedRows,
     flaggedCols,
@@ -614,23 +810,24 @@ export const analyzeMatrixPatterns = ({
 
 /**
  * Dynamically generates a plain-English or plain-Urdu explanation and role-based action plan
- * at runtime when a user clicks any cell in the heatmap.
+ * at runtime when a user clicks any cell in the Deviation Heatmap.
  */
 export const buildCellActionPlan = (
   {
     className,
     subjectName,
+    peerGroupName = null,
     A1,
     B1,
     C1,
     meanMark,
+    bottomAvg = null,
+    bottomCount = 0,
     minMark,
     maxMark,
     studentCount,
     below50Count = 0,
     above75Count = 0,
-    failCount = 0,
-    passPct = 35,
     status,
     rowAlert = null,
     colAlert = null,
@@ -640,18 +837,21 @@ export const buildCellActionPlan = (
   const isUr = lang === 'ur';
   const hasRange =
     minMark !== null && minMark !== undefined && maxMark !== null && maxMark !== undefined;
+  const hasBottom = bottomAvg !== null && bottomAvg !== undefined && !isNaN(bottomAvg);
+  const isFloorFailing = hasBottom && bottomAvg < 50;
 
   if (isUr) {
+    const peerSnippet = peerGroupName ? ` (Peer Group: ${peerGroupName})` : '';
     const rangeSnippet = hasRange
-      ? `طلبہ کے نمبر ${minMark}% سے ${maxMark}% کے درمیان ہیں (جماعت کا اوسط: ${meanMark}%)۔`
-      : `جماعت کا اوسط ${meanMark}% ہے۔`;
+      ? `طلبہ کے نمبر ${minMark}% سے ${maxMark}% کے درمیان ہیں (جماعت کا اوسط: ${meanMark}%${
+          hasBottom ? `، B.Avg: ${bottomAvg}%` : ''
+        })۔`
+      : `جماعت کا اوسط ${meanMark}% ہے${hasBottom ? ` اور B.Avg ${bottomAvg}% ہے` : ''}۔`;
 
     const strugglingSnippet =
       below50Count > 0
-        ? `${studentCount} میں سے ${below50Count} طلبہ نے 50% یا اس سے کم نمبر حاصل کیے${
-            failCount > 0 ? ` (جن میں ${failCount} طلبہ ${Math.round(passPct)}% کامیابی کے معیار سے کم ہیں)` : ''
-          }۔`
-        : `جانچے گئے تمام ${studentCount} طلبہ نے 50% سے زیادہ نمبر حاصل کیے۔`;
+        ? `${studentCount} حاضر طلبہ میں سے ${below50Count} طلبہ 50% کامیابی کے معیار سے کم رہے۔`
+        : `تمام ${studentCount} حاضر طلبہ نے 50% یا اس سے زیادہ نمبر حاصل کیے۔`;
 
     const patternNotes = [];
     if (rowAlert?.severity) {
@@ -675,130 +875,109 @@ export const buildCellActionPlan = (
     let whatItReveals = '';
     const actions = [];
 
-    if (status.shade === 'green-low') {
-      headline = 'پوری جماعت کو دوبارہ پڑھانے کی ضرورت (سبھی کے کم نمبر)';
-      whatItReveals = `اگرچہ ${className} میں ${subjectName} کے نمبروں کا فرق کم (${A1}) ہے، لیکن جماعت کا اوسط صرف ${meanMark}% ہے۔ اس کا مطلب ہے کہ چند طلبہ نہیں بلکہ تقریباً پوری جماعت کو اس مضمون میں دشواری پیش آئی۔ ${rangeSnippet} ${strugglingSnippet}`;
+    if (status.code === 'PURPLE') {
+      headline = 'پوری جماعت کو دوبارہ پڑھائیں (Whole-class re-teach)';
+      whatItReveals = `${className}${peerSnippet} میں ${subjectName} کے نمبروں کا فرق کم (${A1}) ہے لیکن جماعت کا اوسط صرف ${meanMark}% ہے (کامیابی کا معیار 50%)۔ تقریباً پوری جماعت کو ایک ساتھ دشواری پیش آئی، اس لیے ایک نیا تدریسی انداز درکار ہے۔ ${rangeSnippet} ${strugglingSnippet}`;
       actions.push(
         {
           owner: 'مضمون کے استاد',
-          title: `پوری جماعت کو ${subjectName} کے بنیادی تصورات دوبارہ پڑھائیں`,
+          title: `پوری جماعت کو ${subjectName} کے بنیادی تصورات نئے انداز سے دوبارہ پڑھائیں`,
           detail:
-            'اگلے سبق پر جلدی نہ جائیں۔ امتحان میں سب سے زیادہ غلط ہونے والے 2 سے 3 اہم سوالات کی نشاندہی کریں اور پوری جماعت کو مرحلہ وار سمجھائیں۔',
+            'اگلے باب پر نہ جائیں۔ سب سے زیادہ غلط ہونے والے 2–3 بنیادی سوالات چن کر پوری جماعت کو مرحلہ وار دوبارہ سمجھائیں۔',
         },
         {
           owner: 'مضمون کے استاد',
           title: '1 سے 2 ہفتوں میں مختصر جائزہ ٹیسٹ لیں',
           detail:
-            'دوبارہ تدریس کے بعد ایک چھوٹا ٹیسٹ لے کر تصدیق کریں کہ جماعت کا اوسط 50% سے اوپر آ گیا ہے۔',
+            'دوبارہ تدریس کے بعد مختصر ٹیسٹ لے کر تصدیق کریں کہ اوسط اور B.Avg دونوں 50% سے اوپر آ گئے ہیں۔',
         },
         {
           owner: 'امتحانی کوآرڈینیٹر / صدرِ شعبہ',
-          title: 'نصاب کی تکمیل اور پرچے کی دشواری کا جائزہ لیں',
+          title: 'نصاب کی تکمیل اور پرچے کے معیار کا جائزہ لیں',
           detail: `تصدیق کریں کہ امتحان سے قبل ${className} میں ${subjectName} کا مکمل نصاب پڑھایا گیا تھا اور سوال نامہ جماعت کے معیار کے مطابق تھا۔`,
         }
       );
-    } else if (status.shade === 'green-high') {
-      headline = 'عمدہ اور یکساں کارکردگی — مثالی نتیجہ';
-      whatItReveals = `${className} کے طلبہ ${subjectName} میں ساتھ ساتھ آگے بڑھ رہے ہیں؛ نمبروں کا فرق کم ہے (${A1} بمقابلہ جماعت ${B1 ?? '—'} اور مضمون ${C1 ?? '—'}) اور اوسط بہت عمدہ (${meanMark}%) ہے۔ ${rangeSnippet} ${studentCount} میں سے ${above75Count} طلبہ نے 75% سے زائد نمبر حاصل کیے۔`;
+    } else if (status.shade === 'green-mastery') {
+      headline = 'عمدہ اور یکساں کارکردگی — Mastery (جاری رکھیں / مزید بہتر بنائیں)';
+      whatItReveals = `${className}${peerSnippet} کے طلبہ ${subjectName} میں ساتھ ساتھ عمدہ کارکردگی دکھا رہے ہیں (اوسط ${meanMark}%، فرق ${A1} بمقابلہ جماعت ${B1 ?? '—'} اور Peer Group ${C1 ?? '—'})۔ ${rangeSnippet} ${studentCount} میں سے ${above75Count} طلبہ نے 75% یا زائد نمبر حاصل کیے۔`;
       actions.push(
         {
           owner: 'پرنسپل / تعلیمی سربراہ',
           title: 'کامیاب طریقۂ تدریس کی حوصلہ افزائی اور اشتراک کریں',
-          detail: `${className} کے ${subjectName} کے استاد کی دہرائی، ورک شیٹس اور تدریسی حکمتِ عملی ان سیکشنز کے ساتھ بانٹیں جہاں نارنجی یا سرخ نتائج آئے ہیں۔`,
+          detail: `${className} کے ${subjectName} کے استاد کی دہرائی اور تدریسی حکمتِ عملی اسی Peer Group کے نارنجی یا سرخ سیکشنز کے ساتھ بانٹیں۔`,
         },
         {
           owner: 'مضمون کے استاد',
           title: 'نمایاں طلبہ کے لیے اضافی فکری مشقیں دیں',
-          detail:
-            'اعلیٰ کارکردگی دکھانے والے طلبہ کو مزید بہتر مشقیں دیں اور نسبتاً کم نمبر لانے والے چند طلبہ کی معمولی رہنمائی جاری رکھیں۔',
+          detail: 'اعلیٰ کارکردگی برقرار رکھیں اور نچلے طلبہ کی معمولی رہنمائی جاری رکھیں۔',
         }
       );
+    } else if (status.shade === 'green-strong-spread') {
+      headline = 'مضبوط اوسط، ہلکا فرق (Strong, some spread)';
+      whatItReveals = `${className}${peerSnippet} میں ${subjectName} کا اوسط عمدہ (${meanMark}%) ہے، البتہ نمبروں میں معمولی فرق (${A1}) موجود ہے۔ ${rangeSnippet} ${strugglingSnippet}`;
+      actions.push({
+        owner: 'مضمون کے استاد',
+        title: 'نچلے 35% طلبہ (B.Avg) کو بھی Mastery درجے تک لائیں',
+        detail: 'معمولی کمزور عنوانات کی مختصر دہرائی کروا کر پوری جماعت کو مزید یکساں بنائیں۔',
+      });
     } else if (status.code === 'GREEN') {
-      headline = 'متوازن اور تسلی بخش پیشرفت — معیار مزید بلند کریں';
-      whatItReveals = `${className} میں ${subjectName} کے طلبہ کے نمبر ایک دوسرے کے قریب ہیں (نمبروں کا فرق ${A1} بمقابلہ جماعت ${B1 ?? '—'} اور مضمون ${C1 ?? '—'}) اور جماعت کا اوسط تسلی بخش (${meanMark}%) ہے۔ ${rangeSnippet} ${strugglingSnippet}`;
-      actions.push(
-        {
-          owner: 'مضمون کے استاد',
-          title: 'پوری جماعت کو تسلی بخش سے عمدہ معیار (75%+) تک لے جائیں',
-          detail:
-            'جواب لکھنے کے طریقے، عام غلطیوں کی اصلاح اور منظم مشقی سوالات پر توجہ دے کر جماعت کا اوسط 75% سے اوپر لانے کا ہدف رکھیں۔',
-        },
-        {
-          owner: 'مضمون کے استاد',
-          title: 'نچلے درجے کے طلبہ پر ہلکی نظر رکھیں',
-          detail:
-            below50Count > 0
-              ? `50% یا اس سے کم نمبر لانے والے ${below50Count} طلبہ کو فوری مختصر مدد فراہم کریں تاکہ وہ اگلے امتحان میں پیچھے نہ رہیں۔`
-              : 'ہفتہ وار مختصر جائزوں کے ذریعے یہ تسلسل برقرار رکھیں۔',
-        }
-      );
-    } else if (status.code === 'RED') {
+      headline = 'متوازن کامیابی — Steady pass (جاری رکھیں / مزید بہتر بنائیں)';
+      whatItReveals = `${className}${peerSnippet} میں ${subjectName} کا فرق کم (${A1}) اور اوسط کامیاب (${meanMark}%) ہے۔ ${
+        isFloorFailing ? `البتہ B.Avg (${bottomAvg}%) ابھی 50% سے کم ہے، جس پر نظر رکھیں۔ ` : ''
+      }${rangeSnippet} ${strugglingSnippet}`;
+      actions.push({
+        owner: 'مضمون کے استاد',
+        title: isFloorFailing
+          ? `نچلے ${bottomCount} طلبہ (B.Avg ${bottomAvg}%) کو 50% سے اوپر لائیں`
+          : 'پوری جماعت کو 75%+ معیار تک لے جائیں',
+        detail:
+          'جواب لکھنے کی مشق اور عام غلطیوں کی اصلاح کے ذریعے پوری جماعت کا معیار بلند کریں۔',
+      });
+    } else if (status.code === 'AMBER') {
       headline =
-        status.shade === 'red-severe'
-          ? 'فوری اقدام: نمایاں اور کمزور طلبہ کے درمیان شدید فرق'
-          : 'خصوصی توجہ درکار: نمبروں میں بڑا فرق';
-      whatItReveals = `${className} میں ${subjectName} کے نمبروں کا فرق (${A1}) بہت زیادہ ہے — جو خود ${className} کے عام فرق (${B1 ?? '—'}) اور ادارے بھر میں ${subjectName} کے فرق (${C1 ?? '—'}) دونوں سے زیادہ ہے۔ ${rangeSnippet} ${strugglingSnippet}`;
+        status.shade === 'amber-top-heavy'
+          ? 'اوپر کا رجحان — Top-heavy split (نگرانی / مخصوص معاونت)'
+          : 'ناہموار تفہیم — Uneven understanding (نگرانی / مخصوص معاونت)';
+      whatItReveals = `${className}${peerSnippet} میں ${subjectName} کا اوسط کامیاب (${meanMark}%) ہے لیکن فرق (${A1} بمقابلہ جماعت ${B1 ?? '—'} اور Peer Group ${C1 ?? '—'}) توجہ کا متقاضی ہے۔ ${rangeSnippet} ${strugglingSnippet}`;
       actions.push(
         {
           owner: 'مضمون کے استاد',
           title:
             below50Count > 0
-              ? `50% یا کم نمبر والے ${below50Count} طلبہ کے لیے خصوصی ریمیڈیل گروپ بنائیں`
-              : 'سب سے کم نمبر لانے والے طلبہ کی نشاندہی اور خصوصی مدد کریں',
+              ? `50% سے کم نمبر والے ${below50Count} طلبہ کو مخصوص معاونت دیں`
+              : 'نچلے 35% طلبہ (B.Avg) کی مخصوص دہرائی کروائیں',
           detail:
-            'Mark Distribution ٹیب میں طلبہ کی تفصیل دیکھیں۔ کمزور طلبہ کے لیے آسان مشقی پرچے، اضافی دہرائی یا ہم جماعت ساتھی (peer buddy) کا انتظام کریں تاکہ تیز طلبہ کی رفتار متاثر نہ ہو۔',
+            'جوابی کاپیوں کا جائزہ لے کر معلوم کریں کہ کن عنوانات میں طلبہ پیچھے رہے، اور سبز نتائج والی ہم عمر جماعتوں سے تدریس کا موازنہ کریں۔',
+        }
+      );
+    } else {
+      // RED
+      headline =
+        status.shade === 'red-critical'
+          ? 'شدید صورتحال — Critical (فوری ریمیڈیل تدریس)'
+          : status.shade === 'red-failing'
+            ? 'کم اوسط اور ناہموار — Failing & uneven (ریمیڈیل تدریس)'
+            : 'بڑا فرق — High-risk gap (ریمیڈیل تدریس)';
+      whatItReveals = `${className}${peerSnippet} میں ${subjectName} کے نتائج فوری مداخلت کے متقاضی ہیں (اوسط ${meanMark}%، فرق ${A1} بمقابلہ جماعت ${B1 ?? '—'} اور Peer Group ${C1 ?? '—'})۔ ${rangeSnippet} ${strugglingSnippet}`;
+      actions.push(
+        {
+          owner: 'مضمون کے استاد',
+          title:
+            below50Count > 0
+              ? `50% سے کم نمبر والے ${below50Count} طلبہ کے لیے فوری ریمیڈیل گروپ بنائیں`
+              : 'نچلے 35% طلبہ (B.Avg) کے لیے ریمیڈیل تدریس شروع کریں',
+          detail:
+            'Mark Distribution ٹیب میں طلبہ کی تفصیل دیکھیں اور کمزور طلبہ کے لیے آسان مشقی پرچے و اضافی دہرائی کا انتظام کریں۔',
         },
         {
           owner: 'کلاس ٹیچر',
           title: 'حاضری، ہوم ورک اور سیکھنے کی رکاوٹوں کی جانچ کریں',
-          detail: `جائزہ لیں کہ ${className} میں کم نمبر لانے والے طلبہ کی غیر حاضری زیادہ تو نہیں رہی، بنیادی اسباق چھوٹ تو نہیں گئے، یا والدین سے رابطے کی ضرورت ہے۔`,
+          detail: `جائزہ لیں کہ ${className} میں کم نمبر لانے والے طلبہ کی غیر حاضری زیادہ تو نہیں رہی یا والدین سے رابطے کی ضرورت ہے۔`,
         },
         {
           owner: 'امتحانی کوآرڈینیٹر',
-          title: 'اگلے امتحان میں بہتری کی نگرانی کریں',
-          detail:
-            'اگلے امتحان کے بعد Schedule Comparison ٹیب میں دیکھیں کہ نمبروں کا فرق کم ہوا ہے اور جماعت کا اوسط بہتر ہوا ہے یا نہیں۔',
-        }
-      );
-    } else if (status.code === 'AMBER') {
-      headline = `${className} میں ${subjectName} کے اندر مضمون کا مخصوص فرق`;
-      whatItReveals = `${className} میں ${subjectName} کا فرق (${A1}) اس جماعت کے اپنے عمومی فرق (${B1 ?? '—'}) سے تو کم ہے، لیکن دوسری جماعتوں کے مقابلے میں ${subjectName} کے اوسط فرق (${C1 ?? '—'}) سے زیادہ ہے۔ ${rangeSnippet} ${strugglingSnippet}`;
-      actions.push(
-        {
-          owner: 'مضمون کے استاد',
-          title: `سبز نتائج والی جماعتوں کے ساتھ ${subjectName} کی تدریس کا موازنہ کریں`,
-          detail: `دوسری جماعتوں میں ${subjectName} کے نتائج زیادہ یکساں رہے۔ ان اساتذہ کے ساتھ اسباق کی رفتار، دہرائی کے نوٹس اور مشقی سوالات کا تبادلہ کریں۔`,
-        },
-        {
-          owner: 'مضمون کے استاد',
-          title:
-            below50Count > 0
-              ? `50% یا کم نمبر لانے والے ${below50Count} طلبہ پر خصوصی توجہ دیں`
-              : 'کمزور عنوانات کی مختصر دہرائی کروائیں',
-          detail:
-            'جوابی کاپیوں کا جائزہ لے کر معلوم کریں کہ کن مخصوص ابواب کی وجہ سے اس سیکشن میں فرق بڑھا۔',
-        }
-      );
-    } else {
-      // BLUE
-      headline = `ادارے بھر میں مشکل مضمون — ${className} کی کارکردگی نسبتاً بہتر رہی`;
-      whatItReveals = `پورے ادارے میں ${subjectName} کے نمبروں کا فرق زیادہ ہے (مضمون کا اوسط فرق ${C1 ?? '—'})۔ اگرچہ ${A1}، ${className} کے دوسرے مضامین (${B1 ?? '—'}) سے زیادہ ہے، لیکن یہ جماعت ${subjectName} میں ادارے کے اوسط سے بہتر ہے۔ ${rangeSnippet} ${strugglingSnippet}`;
-      actions.push(
-        {
-          owner: 'امتحانی کوآرڈینیٹر / صدرِ شعبہ',
-          title: `ادارے کی سطح پر ${subjectName} کے پرچے اور نصاب کا جائزہ لیں`,
-          detail: `چونکہ متعدد جماعتوں میں ${subjectName} کا فرق زیادہ ہے، اس لیے دیکھیں کہ سوال نامے میں غیر متوازن سوالات یا مختلف سیکشنز میں نصاب کی رفتار کا فرق تو نہیں رہا۔`,
-        },
-        {
-          owner: 'مضمون کے استاد',
-          title:
-            meanMark <= 50
-              ? `رہنمائی اور دہرائی کے ذریعے جماعت کا اوسط (${meanMark}%) بہتر بنائیں`
-              : 'گھبرانے کی ضرورت نہیں — صرف کمزور طلبہ پر نظر رکھیں',
-          detail:
-            below50Count > 0
-              ? `50% یا کم نمبر والے ${below50Count} طلبہ کی معاونت جاری رکھیں تاکہ اگلے امتحان میں فرق مزید نہ بڑھے۔`
-              : 'مشکل اسباق کی باقاعدہ دہرائی جاری رکھیں۔',
+          title: 'اگلے امتحان میں Exam Comparison میں نگرانی کریں',
+          detail: 'اگلے امتحان کے بعد Exam Comparison ٹیب میں اوسط، B.Avg اور فرق میں بہتری کی تصدیق کریں۔',
         }
       );
     }
@@ -807,7 +986,7 @@ export const buildCellActionPlan = (
       actions.push({
         owner: 'کلاس ٹیچر اور پرنسپل',
         title: `پوری جماعت ${className} کا مجموعی جائزہ لیں (${rowAlert.badgeLabelUr})`,
-        detail: `چونکہ ${className} کے ${rowAlert.evaluatedCount} میں سے ${rowAlert.redCount} مضامین سرخ ہیں، اس لیے جماعت کی سطح پر حاضری، نشستوں کی ترتیب، رہنمائی اور سیکشن کے توازن کا جائزہ لیں۔`,
+        detail: `چونکہ ${className} کے ${rowAlert.evaluatedCount} میں سے ${rowAlert.riskCount} مضامین سرخ یا جامنی ہیں، اس لیے جماعت کی سطح پر حاضری اور رہنمائی کا جائزہ لیں۔`,
       });
     }
 
@@ -815,29 +994,25 @@ export const buildCellActionPlan = (
       actions.push({
         owner: 'شعبہ / امتحانی کوآرڈینیٹر',
         title: `تمام جماعتوں میں ${subjectName} کا مجموعی جائزہ لیں (${colAlert.badgeLabelUr})`,
-        detail: `چونکہ ${subjectName} کئی جماعتوں میں زیادہ فرق دکھا رہا ہے (C1: ${C1 ?? '—'})، اس لیے پرچے کی دشواری، مارکنگ اسکیم اور مشترکہ کمزور ابواب کا شعبہ جاتی جائزہ لیں۔`,
+        detail: `چونکہ ${subjectName} کئی جماعتوں میں زیادہ توجہ طلب ہے، اس لیے پرچے کی دشواری اور مارکنگ کا شعبہ جاتی جائزہ لیں۔`,
       });
     }
 
-    return {
-      headline,
-      whatItReveals,
-      patternNotes,
-      actions,
-    };
+    return { headline, whatItReveals, patternNotes, actions };
   }
 
   // ── ENGLISH VERSION ──
+  const peerSnippet = peerGroupName ? ` (${peerGroupName})` : '';
   const rangeSnippet = hasRange
-    ? `Student scores range from ${minMark}% to ${maxMark}% (Class Average: ${meanMark}%).`
-    : `Class Average is ${meanMark}%.`;
+    ? `Student scores range from ${minMark}% to ${maxMark}% (Avg: ${meanMark}%${
+        hasBottom ? `, B.Avg: ${bottomAvg}%` : ''
+      }).`
+    : `Class Avg is ${meanMark}%${hasBottom ? ` and B.Avg is ${bottomAvg}%` : ''}.`;
 
   const strugglingSnippet =
     below50Count > 0
-      ? `${below50Count} of ${studentCount} ${studentCount === 1 ? 'student' : 'students'} scored 50% or below${
-          failCount > 0 ? ` (${failCount} below the ${Math.round(passPct)}% pass mark)` : ''
-        }.`
-      : `All ${studentCount} evaluated ${studentCount === 1 ? 'student' : 'students'} scored above 50%.`;
+      ? `${below50Count} of ${studentCount} present ${studentCount === 1 ? 'student' : 'students'} scored below the 50% pass mark.`
+      : `All ${studentCount} present ${studentCount === 1 ? 'student' : 'students'} passed (≥50%).`;
 
   const patternNotes = [];
   if (rowAlert?.severity) {
@@ -861,130 +1036,108 @@ export const buildCellActionPlan = (
   let whatItReveals = '';
   const actions = [];
 
-  if (status.shade === 'green-low') {
-    headline = 'Whole-Class Re-teach Needed (Uniformly Low Scores)';
-    whatItReveals = `Although ${className} has a tight Marks Gap (${A1}) in ${subjectName}, the class average is only ${meanMark}%. This means almost the entire class struggled together rather than just a few students. ${rangeSnippet} ${strugglingSnippet}`;
+  if (status.code === 'PURPLE') {
+    headline = 'Whole-class re-teach — Different Teaching Approach Needed';
+    whatItReveals = `${className}${peerSnippet} has a tight Marks Gap (${A1}) in ${subjectName}, but the class average is only ${meanMark}% (below the 50% pass mark). Almost the entire class struggled together, signaling a need for whole-class re-teaching rather than individual remediation. ${rangeSnippet} ${strugglingSnippet}`;
     actions.push(
       {
         owner: 'Subject Teacher',
         title: `Re-teach core ${subjectName} concepts to the whole class`,
         detail:
-          'Avoid rushing to the next chapter. Identify the 2–3 most missed questions from this exam and walk through them step by step with everyone.',
+          'Pause moving forward. Identify the 2–3 most missed concepts from this exam and re-teach them using a fresh, step-by-step approach.',
       },
       {
         owner: 'Subject Teacher',
         title: 'Run a short diagnostic re-test in 1–2 weeks',
-        detail:
-          'Use a quick formative quiz to confirm the class average rises above 50% before moving on.',
+        detail: 'Confirm both Class Avg and B.Avg rise above the 50% pass mark before advancing.',
       },
       {
         owner: 'Exam Coordinator / HOD',
-        title: 'Check syllabus coverage & paper difficulty',
-        detail: `Verify whether all tested ${subjectName} portions were completed for ${className} before the exam and whether the question paper matched class level.`,
+        title: 'Check syllabus coverage & paper level',
+        detail: `Verify whether all tested ${subjectName} portions were completed for ${className} and matched the Peer Group's level.`,
       }
     );
-  } else if (status.shade === 'green-high') {
-    headline = 'Strong & Consistent Mastery — Model Performance';
-    whatItReveals = `${className} is moving together in ${subjectName} with a tight Marks Gap (${A1}, compared to class average ${B1 ?? '—'} and subject average ${C1 ?? '—'}) and a strong average of ${meanMark}%. ${rangeSnippet} ${above75Count} of ${studentCount} students scored above 75%.`;
+  } else if (status.shade === 'green-mastery') {
+    headline = 'Mastery — Continue / Enrich';
+    whatItReveals = `${className}${peerSnippet} is excelling together in ${subjectName} with a tight Marks Gap (${A1} vs class ${B1 ?? '—'} and Peer Group ${C1 ?? '—'}) and a strong average (${meanMark}%). ${rangeSnippet} ${above75Count} of ${studentCount} students scored ≥75%.`;
     actions.push(
       {
         owner: 'Principal / Academic Head',
         title: 'Recognize and share teaching best practices',
-        detail: `Ask the ${subjectName} teacher for ${className} to share revision strategies, worksheets, or lesson pacing with sections showing Amber or Red in ${subjectName}.`,
+        detail: `Share ${className}'s ${subjectName} revision sheets and pacing with Amber or Red classes in the same Peer Group.`,
       },
       {
         owner: 'Subject Teacher',
         title: 'Offer enrichment challenges for high achievers',
-        detail:
-          'Maintain momentum with higher-order application problems while keeping the few lower-scoring students supported.',
+        detail: 'Keep momentum strong with higher-order application problems while keeping the lower tail supported.',
       }
     );
+  } else if (status.shade === 'green-strong-spread') {
+    headline = 'Strong, some spread — Continue / Enrich';
+    whatItReveals = `${className}${peerSnippet} achieved a strong average (${meanMark}%) in ${subjectName} with a moderate Marks Gap (${A1}). ${rangeSnippet} ${strugglingSnippet}`;
+    actions.push({
+      owner: 'Subject Teacher',
+      title: 'Tighten the lower 35% (B.Avg) toward Mastery',
+      detail: 'A quick revision of the 1–2 trickier question types will pull the lower tail closer to the top group.',
+    });
   } else if (status.code === 'GREEN') {
-    headline = 'Steady & Even Progress — Push Toward Mastery';
-    whatItReveals = `Students in ${className} scored close to each other in ${subjectName} (Marks Gap ${A1} vs class ${B1 ?? '—'} and subject ${C1 ?? '—'}), with a satisfactory average of ${meanMark}%. ${rangeSnippet} ${strugglingSnippet}`;
-    actions.push(
-      {
-        owner: 'Subject Teacher',
-        title: 'Raise the whole class from satisfactory to high mastery',
-        detail:
-          'Focus on exam-writing technique, common mid-level mistakes, and structured practice sets to lift the average above 75%.',
-      },
-      {
-        owner: 'Subject Teacher',
-        title: 'Spot-check any students near the lower end',
-        detail:
-          below50Count > 0
-            ? `Give quick follow-up attention to the ${below50Count} student(s) scoring 50% or below so they don't fall behind in the next exam.`
-            : 'Keep weekly formative checks going to maintain consistency.',
-      }
-    );
-  } else if (status.code === 'RED') {
+    headline = 'Steady pass — Continue / Enrich';
+    whatItReveals = `${className}${peerSnippet} has a tight Marks Gap (${A1} vs class ${B1 ?? '—'} and Peer Group ${C1 ?? '—'}) with a steady passing average (${meanMark}%). ${
+      isFloorFailing ? `Keep an eye on B.Avg (${bottomAvg}%), which is still below 50%. ` : ''
+    }${rangeSnippet} ${strugglingSnippet}`;
+    actions.push({
+      owner: 'Subject Teacher',
+      title: isFloorFailing
+        ? `Lift the bottom ${bottomCount} students (B.Avg ${bottomAvg}%) above 50%`
+        : 'Push the class from Steady Pass toward 75%+ Mastery',
+      detail: 'Focus on structured exam practice and common mid-level mistakes to raise the class average above 75%.',
+    });
+  } else if (status.code === 'AMBER') {
     headline =
-      status.shade === 'red-severe'
-        ? 'Urgent Action: Severe Gap Between Top & Struggling Students'
-        : 'Targeted Coaching Needed: Wide Marks Gap';
-    whatItReveals = `${className} has a wide Marks Gap (${A1}) in ${subjectName}—higher than both ${className}'s usual gap (${B1 ?? '—'}) and the institution-wide ${subjectName} gap (${C1 ?? '—'}). ${rangeSnippet} ${strugglingSnippet}`;
+      status.shade === 'amber-top-heavy'
+        ? 'Top-heavy split — Monitor / Targeted Support'
+        : 'Uneven understanding — Monitor / Targeted Support';
+    whatItReveals = `${className}${peerSnippet} has a passing average (${meanMark}%) in ${subjectName}, but the Marks Gap (${A1} vs class ${B1 ?? '—'} and Peer Group ${C1 ?? '—'}) indicates uneven grasp across learners. ${rangeSnippet} ${strugglingSnippet}`;
     actions.push(
       {
         owner: 'Subject Teacher',
         title:
           below50Count > 0
-            ? `Form a focused remedial group for the ${below50Count} student(s) ≤ 50%`
-            : 'Identify and support the lowest-scoring quartile of students',
+            ? `Give targeted support to the ${below50Count} student(s) below 50%`
+            : 'Provide targeted revision for the bottom 35% (B.Avg)',
         detail:
-          'Open the Mark Distribution tab to see exact student clusters. Arrange targeted revision, simplified worksheets, or peer-buddy pairing without holding back top scorers.',
+          'Review answer scripts to pinpoint which specific chapters caused the spread, and compare pacing with Green peer classes.',
+      }
+    );
+  } else {
+    // RED
+    headline =
+      status.shade === 'red-critical'
+        ? 'Critical — Urgent Remedial Teaching Required'
+        : status.shade === 'red-failing'
+          ? 'Failing & uneven — Significant Learning Difficulties'
+          : 'High-risk gap — Remedial Teaching Needed';
+    whatItReveals = `${className}${peerSnippet} requires intervention in ${subjectName} (Avg ${meanMark}%, Gap ${A1} vs class ${B1 ?? '—'} and Peer Group ${C1 ?? '—'}). ${rangeSnippet} ${strugglingSnippet}`;
+    actions.push(
+      {
+        owner: 'Subject Teacher',
+        title:
+          below50Count > 0
+            ? `Form a focused remedial group for the ${below50Count} student(s) below 50%`
+            : 'Run remedial coaching for the bottom 35% (B.Avg)',
+        detail:
+          'Open the Mark Distribution tab to see exact student clusters. Use simplified worksheets and targeted revision without slowing top performers.',
       },
       {
         owner: 'Class Teacher',
         title: 'Check attendance, homework, and learning barriers',
-        detail: `Review whether low scorers in ${className} had frequent absences, missed foundational lessons, or need parent communication.`,
+        detail: `Review whether low scorers in ${className} had frequent absences, missed foundational lessons, or need parent outreach.`,
       },
       {
         owner: 'Exam Coordinator',
-        title: 'Track improvement in the next exam',
+        title: 'Track recovery in Exam Comparison',
         detail:
-          'Use the Schedule Comparison tab after the next assessment to verify that the Marks Gap narrows while the class average rises.',
-      }
-    );
-  } else if (status.code === 'AMBER') {
-    headline = `Subject-Specific Gap in ${subjectName} for ${className}`;
-    whatItReveals = `${className}'s Marks Gap in ${subjectName} (${A1}) is tighter than ${className}'s overall habit (${B1 ?? '—'}), but wider than how other classes performed in ${subjectName} (subject average ${C1 ?? '—'}). ${rangeSnippet} ${strugglingSnippet}`;
-    actions.push(
-      {
-        owner: 'Subject Teacher',
-        title: `Compare ${subjectName} delivery with Green sections`,
-        detail: `Other classes achieved tighter consistency in ${subjectName}. Compare chapter pacing, revision materials, and practice questions with teachers of Green sections.`,
-      },
-      {
-        owner: 'Subject Teacher',
-        title:
-          below50Count > 0
-            ? `Target the ${below50Count} student(s) scoring ≤ 50%`
-            : 'Run a focused topic revision for lower-scoring students',
-        detail:
-          'Review answer scripts to pinpoint which specific chapters caused the spread in this section.',
-      }
-    );
-  } else {
-    // BLUE
-    headline = `Tougher Subject Institution-Wide — ${className} Handled It Comparatively Well`;
-    whatItReveals = `${subjectName} shows a wide Marks Gap across the institution (subject average ${C1 ?? '—'}). While ${A1} is higher than ${className}'s usual spread across other subjects (${B1 ?? '—'}), ${className} is still tighter than the institution average for ${subjectName}. ${rangeSnippet} ${strugglingSnippet}`;
-    actions.push(
-      {
-        owner: 'Exam Coordinator / HOD',
-        title: `Review ${subjectName} exam paper & syllabus institution-wide`,
-        detail: `Because ${subjectName} has high dispersion across multiple classes, check if the paper had overly polarizing questions or uneven syllabus pacing across sections.`,
-      },
-      {
-        owner: 'Subject Teacher',
-        title:
-          meanMark <= 50
-            ? `Lift class average (${meanMark}%) with guided revision`
-            : 'Monitor bottom scorers without over-alarming',
-        detail:
-          below50Count > 0
-            ? `Keep a supportive watch on the ${below50Count} student(s) at or below 50% so the gap doesn't grow in the next exam.`
-            : 'Continue steady reinforcement of harder syllabus topics.',
+          'After the next exam, check the Exam Comparison tab to verify Avg %, B.Avg, and Gap move in the right direction.',
       }
     );
   }
@@ -993,22 +1146,17 @@ export const buildCellActionPlan = (
     actions.push({
       owner: 'Class Teacher & Principal',
       title: `Review ${className} as a whole section (${rowAlert.badgeLabel})`,
-      detail: `Because ${rowAlert.redCount} of ${rowAlert.evaluatedCount} subjects in ${className} are Red, hold a brief class-level review covering attendance, study mentoring, seating/peer groups, and balanced section planning.`,
+      detail: `Because ${rowAlert.riskCount} of ${rowAlert.evaluatedCount} subjects in ${className} are Red or Purple, hold a class-level review covering attendance, study mentoring, and section balance.`,
     });
   }
 
   if (colAlert?.severity) {
     actions.push({
       owner: 'Department / Exam Coordinator',
-      title: `Audit ${subjectName} across all classes (${colAlert.badgeLabel})`,
-      detail: `Because ${subjectName} shows wide spread across multiple classes (C1: ${C1 ?? '—'}), review the question paper difficulty curve, marking rubric, and common conceptual bottlenecks institution-wide.`,
+      title: `Review ${subjectName} across the Peer Group (${colAlert.badgeLabel})`,
+      detail: `Because ${subjectName} is flagged across multiple classes, hold a department review on paper fairness, marking rubric, and shared weak topics.`,
     });
   }
 
-  return {
-    headline,
-    whatItReveals,
-    patternNotes,
-    actions,
-  };
+  return { headline, whatItReveals, patternNotes, actions };
 };

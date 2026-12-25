@@ -9,6 +9,8 @@ import MultiSelectDropdown from '../MultiSelectDropdown';
 import ExamMarkDistributionTab from './analysis/ExamMarkDistributionTab';
 import ExamStdDevHeatmapTab from './analysis/ExamStdDevHeatmapTab';
 import ExamScheduleComparisonTab from './analysis/ExamScheduleComparisonTab';
+import PeerGroupManagerModal from './analysis/PeerGroupManagerModal';
+import { fetchAllPeerGroups, resolvePeerGroupsForSchedule } from './analysis/peerGroupUtils';
 
 const TABS = [
   {
@@ -20,13 +22,13 @@ const TABS = [
   {
     id: 'std-dev',
     componentName: 'exam-analysis-tab-std-dev',
-    label: 'Standard Deviation Heatmap',
+    label: 'Deviation Heatmap',
     icon: 'fa-table-cells',
   },
   {
     id: 'compare',
     componentName: 'exam-analysis-tab-compare',
-    label: 'Schedule Comparison',
+    label: 'Exam Comparison',
     icon: 'fa-code-compare',
   },
 ];
@@ -50,6 +52,9 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
   const [schedules, setSchedules] = useState([]);
   const [classes, setClasses] = useState([]);
   const [subjects, setSubjects] = useState([]);
+  const [allPeerGroups, setAllPeerGroups] = useState([]);
+  const [allPeerGroupClasses, setAllPeerGroupClasses] = useState([]);
+  const [showPeerGroupModal, setShowPeerGroupModal] = useState(false);
   const [masterLoading, setMasterLoading] = useState(true);
 
   // Filter selections
@@ -62,6 +67,16 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
   const [entries, setEntries] = useState([]);
   const [dataLoading, setDataLoading] = useState(false);
 
+  const reloadPeerGroups = useCallback(async () => {
+    try {
+      const { groups, groupClasses } = await fetchAllPeerGroups();
+      setAllPeerGroups(groups);
+      setAllPeerGroupClasses(groupClasses);
+    } catch (err) {
+      console.error('Failed to load peer groups:', err);
+    }
+  }, []);
+
   // 1. Load Core Master Data
   const loadMasterData = useCallback(async () => {
     setMasterLoading(true);
@@ -70,6 +85,7 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
         supabase.from('exam_schedules').select('*').order('start_date', { ascending: false }),
         supabase.from('classes').select('*').order('name'),
         supabase.from('syl_subjects').select('*').order('name'),
+        reloadPeerGroups(),
       ]);
 
       const dbSchedules = schedRes.data || [];
@@ -99,6 +115,11 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
   const selectedSchedule = useMemo(() => {
     return schedules.find((s) => String(s.id) === String(selectedScheduleId)) || null;
   }, [schedules, selectedScheduleId]);
+
+  const activePeerResolution = useMemo(
+    () => resolvePeerGroupsForSchedule(allPeerGroups, allPeerGroupClasses, selectedSchedule?.id),
+    [allPeerGroups, allPeerGroupClasses, selectedSchedule?.id]
+  );
 
   // 2. Load Results & Entries for the selected schedule
   const loadScheduleData = useCallback(async (schedId) => {
@@ -170,6 +191,7 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
   }, [subjects, results]);
 
   const handleRefresh = async () => {
+    await reloadPeerGroups();
     if (selectedScheduleId) {
       await loadScheduleData(selectedScheduleId);
       showToast('Analysis data refreshed', 'success');
@@ -232,13 +254,29 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
                 Exam Analysis
               </h1>
               <p className="text-[11px] font-semibold text-dark-muted hidden sm:block">
-                Comprehensive marks percentage distributions and standard deviation matrix heatmaps across classes.
+                Comprehensive marks percentage distributions and deviation heatmap analytics across classes.
               </p>
             </div>
           </div>
 
-          {/* Global Actions: Refresh */}
+          {/* Global Actions: Peer Groups + Refresh */}
           <div className="flex items-center gap-2 self-start sm:self-auto">
+            <button
+              type="button"
+              onClick={() => setShowPeerGroupModal(true)}
+              className="h-8 px-3 flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 text-violet-700 hover:bg-violet-100 text-xs font-bold transition-all shadow-2xs cursor-pointer shrink-0"
+              title="Configure Default Peer Class Groups or per-exam override"
+            >
+              <i className="fas fa-layer-group text-[11px]" />
+              <span>Peer Groups</span>
+              {activePeerResolution.hasConfiguredGroups && (
+                <span className="px-1.5 py-0.2 rounded-full text-[9px] bg-violet-600 text-white font-black">
+                  {activePeerResolution.isOverride
+                    ? `Custom (${activePeerResolution.groups.length})`
+                    : activePeerResolution.groups.length}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={handleRefresh}
@@ -358,7 +396,7 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
           </ConditionalBlock>
         )}
 
-        {/* Tab 2: Standard Deviation Heatmap Matrix */}
+        {/* Tab 2: Deviation Heatmap Matrix */}
         {activeTab === 'std-dev' && (
           <ConditionalBlock
             name="exam-analysis-tab-std-dev"
@@ -368,7 +406,7 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
                 <i className="fas fa-lock text-3xl text-slate-300 mb-3 block" />
                 <p className="text-sm font-bold text-dark-primary">Access Restricted</p>
                 <p className="text-xs text-dark-muted mt-1">
-                  You do not have permission to view the Standard Deviation Heatmap tab.
+                  You do not have permission to view the Deviation Heatmap tab.
                 </p>
               </div>
             }
@@ -382,11 +420,14 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
               results={results}
               entries={entries}
               loading={dataLoading}
+              allPeerGroups={allPeerGroups}
+              allPeerGroupClasses={allPeerGroupClasses}
+              onOpenPeerGroups={() => setShowPeerGroupModal(true)}
             />
           </ConditionalBlock>
         )}
 
-        {/* Tab 3: Cross-Schedule Standard Deviation Comparison */}
+        {/* Tab 3: Exam Comparison */}
         {activeTab === 'compare' && (
           <ConditionalBlock
             name="exam-analysis-tab-compare"
@@ -396,7 +437,7 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
                 <i className="fas fa-lock text-3xl text-slate-300 mb-3 block" />
                 <p className="text-sm font-bold text-dark-primary">Access Restricted</p>
                 <p className="text-xs text-dark-muted mt-1">
-                  You do not have permission to view the Schedule Comparison tab.
+                  You do not have permission to view the Exam Comparison tab.
                 </p>
               </div>
             }
@@ -411,10 +452,23 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
               baseResults={results}
               baseEntries={entries}
               userRoles={userRoles}
+              allPeerGroups={allPeerGroups}
+              allPeerGroupClasses={allPeerGroupClasses}
             />
           </ConditionalBlock>
         )}
       </div>
+      {/* Peer Group Configuration Modal */}
+      <PeerGroupManagerModal
+        isOpen={showPeerGroupModal}
+        onClose={() => setShowPeerGroupModal(false)}
+        schedules={schedules}
+        activeSchedule={selectedSchedule}
+        classes={classes}
+        allPeerGroups={allPeerGroups}
+        allPeerGroupClasses={allPeerGroupClasses}
+        onSaved={reloadPeerGroups}
+      />
     </div>
   );
 };

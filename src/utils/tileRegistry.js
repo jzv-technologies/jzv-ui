@@ -306,7 +306,7 @@ export const TILE_METADATA_REGISTRY = {
   'exam-analysis': {
     title: 'Exam Analysis',
     description:
-      'In-depth marks percentage distribution and standard deviation heatmap analytics across classes.',
+      'In-depth marks percentage distribution and deviation heatmap analytics across classes.',
     icon: 'fa-chart-pie',
     buttonColor: 'bg-violet-600 text-white',
     shadow: 'shadow-violet-200',

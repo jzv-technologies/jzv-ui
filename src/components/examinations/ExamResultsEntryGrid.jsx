@@ -56,6 +56,8 @@ const ExamResultsEntryGrid = ({
 
   const debounceTimers = useRef({});
   const inputRefs = useRef({}); // "rowIdx_colIdx" -> input DOM element
+  const acknowledgedZeroCellsRef = useRef(new Set());
+  const [zeroConfirmModal, setZeroConfirmModal] = useState(null);
   // Store the latest values to avoid stale closures in debounced saves
   const latestEntriesRef = useRef(allEntries);
   latestEntriesRef.current = allEntries;
@@ -70,6 +72,19 @@ const ExamResultsEntryGrid = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showQuickFillModal, setShowQuickFillModal]);
+
+  useEffect(() => {
+    if (!zeroConfirmModal) return;
+    const handleEsc = (e) => {
+      if (e.key === 'Escape' || e.key === 'Esc') {
+        const key = `${zeroConfirmModal.resultId}_${zeroConfirmModal.studentId}`;
+        acknowledgedZeroCellsRef.current.add(key);
+        setZeroConfirmModal(null);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [zeroConfirmModal]);
 
   // Load entries for all selected results from DB
   const loadAllEntries = useCallback(async () => {
@@ -359,6 +374,13 @@ const ExamResultsEntryGrid = ({
 
   // Handle local marks edit with debouncing
   const handleMarksChange = (resultId, studentId, value) => {
+    const cellKey = `${resultId}_${studentId}`;
+    const trimmed = String(value ?? '').trim();
+    const isZeroVal = trimmed !== '' && !isNaN(Number(trimmed)) && Number(trimmed) === 0;
+    if (!isZeroVal) {
+      acknowledgedZeroCellsRef.current.delete(cellKey);
+    }
+
     const studentObj = students.find((s) => String(s.id) === String(studentId));
     const admissionNo = studentObj?.admission_no || null;
     const stuKey = admissionNo ? String(admissionNo) : String(studentId);
@@ -384,6 +406,10 @@ const ExamResultsEntryGrid = ({
     if (saveMode === 'auto') {
       const timerKey = `${resultId}_${studentId}`;
       clearTimeout(debounceTimers.current[timerKey]);
+      // Hold auto-save when 0 is typed until user confirms absent vs present in onBlur modal
+      if (isZeroVal && !acknowledgedZeroCellsRef.current.has(cellKey)) {
+        return;
+      }
       debounceTimers.current[timerKey] = setTimeout(() => {
         saveCellEntry(resultId, studentId, { marks_obtained: value, is_absent: false });
       }, 500);
@@ -400,6 +426,90 @@ const ExamResultsEntryGrid = ({
         return next;
       });
       setHasUnsavedChanges(true);
+    }
+  };
+
+  // Prompt confirmation when user finishes entering 0 marks
+  const handleMarksBlur = (resultId, studentId, value, resultObj, studentObj) => {
+    const cellKey = `${resultId}_${studentId}`;
+    const trimmed = String(value ?? '').trim();
+    const isZeroVal = trimmed !== '' && !isNaN(Number(trimmed)) && Number(trimmed) === 0;
+    if (!isZeroVal) return;
+
+    const currentRes = latestEntriesRef.current[String(resultId)] || {};
+    const stuKey = studentObj?.admission_no ? String(studentObj.admission_no) : String(studentId);
+    const entry = currentRes[String(studentId)] || currentRes[stuKey];
+    if (entry?.is_absent) return;
+    if (acknowledgedZeroCellsRef.current.has(cellKey)) return;
+
+    const subjectObj = subjects.find((s) => String(s.id) === String(resultObj?.subject_id));
+    setZeroConfirmModal({
+      resultId,
+      studentId,
+      studentName: studentObj?.name || studentObj?.full_name || `Student #${studentId}`,
+      subjectName: subjectObj?.name || `Subject #${resultObj?.subject_id}`,
+    });
+  };
+
+  const handleConfirmZeroAsAbsent = () => {
+    if (!zeroConfirmModal) return;
+    const { resultId, studentId } = zeroConfirmModal;
+    const cellKey = `${resultId}_${studentId}`;
+    clearTimeout(debounceTimers.current[cellKey]);
+    acknowledgedZeroCellsRef.current.delete(cellKey);
+    setZeroConfirmModal(null);
+
+    const studentObj = students.find((s) => String(s.id) === String(studentId));
+    const admissionNo = studentObj?.admission_no || null;
+    const stuKey = admissionNo ? String(admissionNo) : String(studentId);
+
+    setAllEntries((prev) => {
+      const next = { ...prev };
+      const resMap = next[String(resultId)] ? { ...next[String(resultId)] } : {};
+      const existing = resMap[String(studentId)] ||
+        resMap[stuKey] || {
+          student_id: studentId,
+          result_id: resultId,
+        };
+      const updatedEntry = {
+        ...existing,
+        is_absent: true,
+        marks_obtained: '',
+      };
+      resMap[String(studentId)] = updatedEntry;
+      if (admissionNo) {
+        resMap[String(admissionNo)] = updatedEntry;
+      }
+      next[String(resultId)] = resMap;
+      return next;
+    });
+
+    if (saveMode === 'auto') {
+      saveCellEntry(resultId, studentId, { is_absent: true, marks_obtained: null });
+    } else {
+      setPendingChanges((prev) => {
+        const next = { ...prev };
+        if (!next[String(resultId)]) next[String(resultId)] = {};
+        next[String(resultId)][String(studentId)] = {
+          marks_obtained: null,
+          is_absent: true,
+          remarks: 'Absent',
+        };
+        return next;
+      });
+      setHasUnsavedChanges(true);
+    }
+    showToast(`Marked ${zeroConfirmModal.studentName} as Absent`, 'info');
+  };
+
+  const handleKeepZeroPresent = () => {
+    if (!zeroConfirmModal) return;
+    const { resultId, studentId } = zeroConfirmModal;
+    const cellKey = `${resultId}_${studentId}`;
+    acknowledgedZeroCellsRef.current.add(cellKey);
+    setZeroConfirmModal(null);
+    if (saveMode === 'auto') {
+      saveCellEntry(resultId, studentId, { marks_obtained: 0, is_absent: false });
     }
   };
 
@@ -864,6 +974,9 @@ const ExamResultsEntryGrid = ({
                                     onChange={(e) =>
                                       handleMarksChange(result.id, stu.id, e.target.value)
                                     }
+                                    onBlur={(e) =>
+                                      handleMarksBlur(result.id, stu.id, e.target.value, result, stu)
+                                    }
                                     className={`w-16 text-center font-bold px-1.5 py-1 text-xs border rounded-xl outline-none focus:ring-2 focus:ring-emerald-400 transition-all ${
                                       isAbsent
                                         ? 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed'
@@ -963,6 +1076,58 @@ const ExamResultsEntryGrid = ({
           </table>
         </div>
       </div>
+
+      {/* Zero Marks Absent Confirmation Modal */}
+      {zeroConfirmModal && (
+        <div
+          className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4 animate-in fade-in duration-150"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) handleKeepZeroPresent();
+          }}
+        >
+          <div className="bg-white rounded-2xl border border-amber-200 shadow-2xl w-full max-w-md p-5 space-y-4 animate-in zoom-in-95 duration-150">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-lg shrink-0">
+                <i className="fas fa-user-clock" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-black text-dark-primary">
+                  Was this student absent?
+                </h3>
+                <p className="text-xs text-dark-muted mt-1 leading-relaxed">
+                  You entered <span className="font-black text-dark-primary">0 marks</span> for{' '}
+                  <span className="font-bold text-dark-primary">{zeroConfirmModal.studentName}</span>{' '}
+                  in <span className="font-bold text-dark-primary">{zeroConfirmModal.subjectName}</span>.
+                  It is rare for a student to attend an exam and score zero.
+                </p>
+              </div>
+            </div>
+
+            <div className="rounded-xl bg-amber-50/70 border border-amber-200/70 px-3.5 py-2.5 text-[11px] text-amber-900 leading-relaxed">
+              <i className="fas fa-circle-info mr-1.5 text-amber-600" />
+              Absent students are excluded from the <span className="font-bold">Deviation Heatmap</span> and class averages. Keeping <span className="font-bold">0 (Present)</span> counts in the calculation and can distort variance.
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleKeepZeroPresent}
+                className="px-3.5 py-2 text-xs font-bold rounded-xl border border-light-border text-dark-muted hover:text-dark-primary hover:bg-slate-50 transition-all cursor-pointer"
+              >
+                No, Keep 0 (Present)
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmZeroAsAbsent}
+                className="px-4 py-2 text-xs font-bold rounded-xl bg-red-600 text-white hover:bg-red-700 transition-all cursor-pointer shadow-xs flex items-center gap-1.5"
+              >
+                <i className="fas fa-user-slash text-[11px]" />
+                <span>Yes, Mark Absent</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick Fill Modal */}
       {showQuickFillModal && (
