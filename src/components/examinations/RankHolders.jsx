@@ -1,5 +1,5 @@
 // src/components/examinations/RankHolders.jsx
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useLayoutEffect, useCallback } from 'react';
 import { getBlockBackgroundStyle } from './report-card-designer/utils';
 import { filterPassedStudents, getRankHolders } from '../../utils/ranking';
 
@@ -138,6 +138,92 @@ const StudentAvatar = ({
 };
 
 /**
+ * Auto-fits a student name to at most 2 lines.
+ * Starts at the target font size (minimum 18px unless reduced to fit) and shrinks
+ * by 0.5px steps until the text fits cleanly inside 2 lines.
+ */
+const AutoFitStudentName = ({ name, startFontSize = 18, color = '#0f172a' }) => {
+  const containerRef = useRef(null);
+  const textRef = useRef(null);
+  const [fontSize, setFontSize] = useState(startFontSize);
+
+  const fitText = useCallback(() => {
+    const el = textRef.current;
+    if (!el) return;
+
+    const lineHeight = 1.3;
+    const minSize = 10;
+    let current = startFontSize;
+    el.style.fontSize = `${current}px`;
+
+    // Temporarily allow natural height measurement without clamp truncation
+    const prevWebkitClamp = el.style.webkitLineClamp;
+    const prevOverflow = el.style.overflow;
+    el.style.webkitLineClamp = 'unset';
+    el.style.overflow = 'visible';
+
+    // Shrink until the rendered block fits within 2 lines (with generous buffer for descenders)
+    while (current > minSize) {
+      const maxHeight = Math.ceil(current * lineHeight * 2) + 4;
+      if (el.scrollHeight <= maxHeight) break;
+      current = Math.max(minSize, current - 0.5);
+      el.style.fontSize = `${current}px`;
+    }
+
+    el.style.webkitLineClamp = prevWebkitClamp;
+    el.style.overflow = prevOverflow;
+    setFontSize(current);
+  }, [name, startFontSize]);
+
+  useLayoutEffect(() => {
+    fitText();
+
+    const container = containerRef.current;
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined' && container) {
+      ro = new ResizeObserver(() => fitText());
+      ro.observe(container);
+    }
+
+    window.addEventListener('resize', fitText);
+    window.addEventListener('beforeprint', fitText);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener('resize', fitText);
+      window.removeEventListener('beforeprint', fitText);
+    };
+  }, [fitText]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="w-full text-center mt-2 px-1 pb-1 flex items-start justify-center"
+    >
+      <span
+        ref={textRef}
+        className="font-extrabold uppercase tracking-wide block select-none text-center"
+        style={{
+          fontSize: `${fontSize}px`,
+          color,
+          lineHeight: 1.3,
+          paddingBottom: '0.15em',
+          display: '-webkit-box',
+          WebkitLineClamp: 2,
+          WebkitBoxOrient: 'vertical',
+          overflow: 'visible',
+          overflowWrap: 'anywhere',
+          wordBreak: 'break-word',
+          minHeight: '2.7em',
+        }}
+        title={name}
+      >
+        {name}
+      </span>
+    </div>
+  );
+};
+
+/**
  * Individual Rank Card Bar
  */
 const RankHolderBar = ({
@@ -193,53 +279,51 @@ const RankHolderBar = ({
 
   const photoUrl = student.photo_url || getStudentPhotoUrl(student.photo_id);
 
-  // Size classes responsive to perRow count & compact / large mode
+  // Size classes responsive to perRow count & compact / large mode.
+  // Explicit print:* classes lock print/PDF output to desktop proportions so A4
+  // print viewports (<768px) never fall back to smaller mobile sizes.
   const avatarSize =
     isCompact || perRow >= 5
-      ? 'w-14 h-14 sm:w-16 sm:h-16'
+      ? 'w-14 h-14 sm:w-16 sm:h-16 print:w-16 print:h-16'
       : isLarge
         ? perRow <= 3
-          ? 'w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32'
-          : 'w-20 h-20 sm:w-24 sm:h-24'
+          ? 'w-24 h-24 sm:w-28 sm:h-28 md:w-32 md:h-32 print:w-32 print:h-32'
+          : 'w-20 h-20 sm:w-24 sm:h-24 print:w-24 print:h-24'
         : perRow === 4
-          ? 'w-16 h-16 sm:w-20 sm:h-20'
-          : 'w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28';
+          ? 'w-16 h-16 sm:w-20 sm:h-20 print:w-20 print:h-20'
+          : 'w-20 h-20 sm:w-24 sm:h-24 md:w-28 md:h-28 print:w-28 print:h-28';
 
   const pctFontSize =
     isCompact || perRow >= 6
-      ? 'text-base sm:text-lg'
+      ? 'text-base sm:text-lg print:text-lg'
       : isCompact
-        ? 'text-lg sm:text-xl'
+        ? 'text-lg sm:text-xl print:text-xl'
         : isLarge
           ? perRow <= 3
-            ? 'text-3xl sm:text-4xl md:text-5xl'
-            : 'text-2xl sm:text-3xl'
+            ? 'text-3xl sm:text-4xl md:text-5xl print:text-5xl'
+            : 'text-2xl sm:text-3xl print:text-3xl'
           : perRow >= 5
-            ? 'text-lg sm:text-xl'
+            ? 'text-lg sm:text-xl print:text-xl'
             : perRow === 4
-              ? 'text-xl sm:text-2xl'
-              : 'text-2xl sm:text-3xl md:text-4xl';
+              ? 'text-xl sm:text-2xl print:text-2xl'
+              : 'text-2xl sm:text-3xl md:text-4xl print:text-4xl';
 
   const rankFontSize = isCompact
-    ? 'text-[10px] sm:text-[11px]'
+    ? 'text-[10px] sm:text-[11px] print:text-[11px]'
     : isLarge
-      ? 'text-sm sm:text-base md:text-lg'
+      ? 'text-sm sm:text-base md:text-lg print:text-lg'
       : perRow >= 5
-        ? 'text-[11px] sm:text-xs'
-        : 'text-xs sm:text-sm md:text-base';
+        ? 'text-[11px] sm:text-xs print:text-xs'
+        : 'text-xs sm:text-sm md:text-base print:text-base';
 
-  // Configurable name typography with backwards-compatible fallbacks
-  const effectiveNameFontSize = cfgNameFontSize
-    ? `${cfgNameFontSize}px`
-    : style?.contentFontSize
-      ? `${style.contentFontSize}px`
-      : style?.labelFontSize
-        ? `${style.labelFontSize}px`
-        : isCompact
-          ? '11px'
-          : isLarge
-            ? '15px'
-            : '13px';
+  // Configurable name typography with backwards-compatible fallbacks, starting at minimum 18px
+  const rawNameFontSize = Number(
+    cfgNameFontSize ||
+      style?.contentFontSize ||
+      style?.labelFontSize ||
+      (isLarge ? 20 : 18)
+  );
+  const startNameFontSize = Math.max(18, Number.isFinite(rawNameFontSize) ? rawNameFontSize : 18);
 
   const effectiveNameColor = cfgNameColor || style?.contentColor || style?.labelColor || '#0f172a';
 
@@ -311,7 +395,11 @@ const RankHolderBar = ({
           {showPercentage && (
             <div
               className={`text-center z-10 w-full px-1 ${
-                isCompact ? 'py-1.5' : isLarge ? 'py-3.5 sm:py-4' : 'py-2.5 sm:py-3'
+                isCompact
+                  ? 'py-1.5'
+                  : isLarge
+                    ? 'py-3.5 sm:py-4 print:py-4'
+                    : 'py-2.5 sm:py-3 print:py-3'
               }`}
             >
               <span
@@ -333,7 +421,7 @@ const RankHolderBar = ({
               ? 'pt-1.5 pb-1 px-0.5'
               : isLarge
                 ? 'pt-3 pb-3 px-2'
-                : 'pt-2 sm:pt-2.5 pb-2 px-1'
+                : 'pt-2 sm:pt-2.5 print:pt-2.5 pb-2 px-1'
           }`}
         >
           {showRank && (
@@ -348,34 +436,20 @@ const RankHolderBar = ({
           {/* Colored Bottom Accent Bar */}
           <div
             className={`w-full mt-1.5 rounded-full ${
-              isCompact ? 'h-1' : isLarge ? 'h-2' : 'h-1 sm:h-1.5'
+              isCompact ? 'h-1' : isLarge ? 'h-2' : 'h-1 sm:h-1.5 print:h-1.5'
             }`}
             style={{ backgroundColor: theme.bottomBarColor }}
           />
         </div>
       </div>
 
-      {/* Student Name under the Bar: wraps up to 2 lines, preserves aligned vertical baseline */}
+      {/* Student Name under the Bar: starts at min 18px, shrinks to fit max 2 lines */}
       {showStudentName && (
-        <div className="w-full text-center mt-2 px-1 flex items-start justify-center">
-          <span
-            className="font-extrabold uppercase tracking-wide block select-none text-center"
-            style={{
-              fontSize: effectiveNameFontSize,
-              color: effectiveNameColor,
-              lineHeight: 1.25,
-              display: '-webkit-box',
-              WebkitLineClamp: 2,
-              WebkitBoxOrient: 'vertical',
-              overflow: 'hidden',
-              wordBreak: 'break-word',
-              minHeight: '2.5em',
-            }}
-            title={name}
-          >
-            {name}
-          </span>
-        </div>
+        <AutoFitStudentName
+          name={name}
+          startFontSize={startNameFontSize}
+          color={effectiveNameColor}
+        />
       )}
     </div>
   );
@@ -486,11 +560,13 @@ export const RankHolders = ({
       // Filter out students who failed any subject
       const passedStudents = filterPassedStudents(list);
       
-      // Sort by percentage descending (highest first)
+      // Sort by percentage descending, then total marks (matches ReportCardGenerator & ranking.js)
       const sorted = [...passedStudents].sort((a, b) => {
         const pctA = Number(a.percentage ?? a.metrics?.percentage ?? 0);
         const pctB = Number(b.percentage ?? b.metrics?.percentage ?? 0);
-        return pctB - pctA;
+        const totalA = Number(a.totalObtained ?? a.metrics?.totalObtained ?? 0);
+        const totalB = Number(b.totalObtained ?? b.metrics?.totalObtained ?? 0);
+        return pctB - pctA || totalB - totalA;
       });
       
       const limit = Number(displayLimit) || 3;
@@ -601,7 +677,11 @@ export const RankHolders = ({
   return (
     <div
       className={`rounded-2xl transition-all ${
-        isCompact ? 'p-2 sm:p-2.5' : isLarge ? 'p-5 sm:p-6' : 'p-3 sm:p-4'
+        isCompact
+          ? 'p-2 sm:p-2.5 print:p-2.5'
+          : isLarge
+            ? 'p-5 sm:p-6 print:p-6'
+            : 'p-3 sm:p-4 print:p-4'
       } ${config.className || ''}`}
       style={getBlockBackgroundStyle(style, 'transparent')}
       data-feature="rank-holders-component"
@@ -647,7 +727,7 @@ export const RankHolders = ({
               </div>
             )}
 
-            <div className="flex items-stretch gap-3 sm:gap-4 w-full justify-center overflow-x-auto no-scrollbar py-2">
+            <div className="flex items-stretch gap-3 sm:gap-4 print:gap-4 w-full justify-center overflow-x-auto print:overflow-visible no-scrollbar py-2 pb-3 print:pb-4">
               {/* Left Class Name Badge */}
               {isLeftBadge && (
                 <ClassNameBadge
@@ -660,8 +740,12 @@ export const RankHolders = ({
 
               {/* Rank Holder Rows (chunked by itemsPerRow) */}
               <div
-                className={`flex-1 flex flex-col max-w-4xl justify-center ${
-                  isCompact ? 'gap-3 sm:gap-4' : isLarge ? 'gap-6 sm:gap-8' : 'gap-4 sm:gap-6'
+                className={`flex-1 flex flex-col max-w-4xl print:max-w-none justify-center ${
+                  isCompact
+                    ? 'gap-3 sm:gap-4 print:gap-4'
+                    : isLarge
+                      ? 'gap-6 sm:gap-8 print:gap-8'
+                      : 'gap-4 sm:gap-6 print:gap-6'
                 }`}
               >
                 {rows.map((rowItems, rIdx) => (
@@ -673,9 +757,9 @@ export const RankHolders = ({
                     }}
                   >
                     {rowItems.map((student, idx) => {
-                      const rankNum = Number(
-                        student.classRank || student.rank || rIdx * perRow + idx + 1
-                      );
+                      // Always derive displayed rank from the filtered & sorted position so
+                      // stale pre-filter ranks (e.g. Rank 13, Rank 6, Rank 8) can never leak in.
+                      const rankNum = rIdx * perRow + idx + 1;
                       return (
                         <RankHolderBar
                           key={student.id || student.student_id || `${rIdx}-${idx}`}

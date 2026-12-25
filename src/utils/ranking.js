@@ -12,14 +12,29 @@
 export const hasStudentFailed = (student) => {
   // Check subjectScores array (from report card generator)
   if (student.subjectScores && Array.isArray(student.subjectScores)) {
-    return student.subjectScores.some(
-      (s) =>
+    return student.subjectScores.some((s) => {
+      if (
         s.isAbsent === true ||
         s.status === 'ABSENT' ||
         s.status === 'FAIL' ||
-        s.marksObtained === 'Absent' ||
-        Number(s.marksObtained ?? s.marks_obtained) < Number(s.passMarks ?? s.pass_marks ?? 35)
-    );
+        s.marksObtained === 'Absent'
+      ) {
+        return true;
+      }
+      // Only check numeric marks against passMarks when passMarks is actually defined
+      // (matches buildStudentMetricsMap — avoids dropping students on subjects with no
+      // passMarks or <35 maxMarks).
+      const rawPass = s.passMarks ?? s.pass_marks;
+      const hasPassMarks =
+        rawPass !== null && rawPass !== undefined && rawPass !== '' && Number.isFinite(Number(rawPass));
+      if (!hasPassMarks) return false;
+      const rawMarks = s.marksObtained ?? s.marks_obtained;
+      if (rawMarks === null || rawMarks === undefined || rawMarks === '' || rawMarks === '—') {
+        return false;
+      }
+      const marksNum = Number(rawMarks);
+      return Number.isFinite(marksNum) && marksNum < Number(rawPass);
+    });
   }
 
   // Absent students are never eligible for a rank

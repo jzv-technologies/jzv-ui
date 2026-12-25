@@ -22,7 +22,7 @@ export const renderRankHoldersPreview = ({
   };
 
   if (Array.isArray(classes) && classes.length > 0) {
-    const isStacked = classes.length > 1;
+    const isDenseStack = classes.length >= 3;
     return (
       <div key="rankHolders" className="flex-1 flex flex-col justify-center gap-3 w-full">
         {classes.map((cEntry, cIdx) => (
@@ -32,8 +32,8 @@ export const renderRankHoldersPreview = ({
               students={cEntry.students}
               classNameText={cEntry.className}
               config={rkCfg}
-              size={isStacked ? 'compact' : blockSize}
-              isCompact={isStacked || blockSize === 'compact'}
+              size={isDenseStack ? 'compact' : blockSize}
+              isCompact={isDenseStack || blockSize === 'compact'}
             />
           </div>
         ))}

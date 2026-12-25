@@ -959,7 +959,9 @@ const ReportCardGenerator = ({
     window.print();
   };
 
-  // Exact physical page height (minus 1mm margin of error) to guarantee 1 single page per card
+  // Exact physical page height (minus 1mm safety) so 1 card = 1 sheet and absolute
+  // logo layers (top: yPos%) stay anchored identically in preview and PDF print.
+  // Internal bottom padding (12mm) provides the safe print margin.
   const cardPrintHeight = useMemo(() => {
     const size = String(paperSize || 'a4').toLowerCase();
     const isLandscape = orientation === 'landscape';
@@ -972,6 +974,50 @@ const ReportCardGenerator = ({
     const spec = specs[size] || specs.a4;
     return isLandscape ? spec.landscape : spec.portrait;
   }, [paperSize, orientation]);
+
+  // Auto-fit each Rank Holder page's inner content into 1 printable sheet so header +
+  // rank holders never split across pages and bottom lines never clip.
+  const rankHolderPagesRef = useRef(null);
+  const fitRankHolderPagesForPrint = useCallback(() => {
+    const root = rankHolderPagesRef.current;
+    if (!root) return;
+    const pages = root.querySelectorAll('.rank-holder-print-page');
+    pages.forEach((page) => {
+      const inner = page.querySelector('.rank-holder-page-inner');
+      if (!inner) return;
+      inner.style.zoom = '';
+      const pageRect = page.getBoundingClientRect();
+      const cs = window.getComputedStyle(page);
+      const padTop = parseFloat(cs.paddingTop) || 0;
+      const padBottom = parseFloat(cs.paddingBottom) || 0;
+      const availableHeight = pageRect.height - padTop - padBottom;
+      const contentHeight = inner.scrollHeight;
+      if (availableHeight > 100 && contentHeight > availableHeight + 1) {
+        const scale = Math.max(0.6, availableHeight / contentHeight);
+        inner.style.zoom = scale.toFixed(3);
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (reportMode !== 'rank_holder') return;
+    const timer = window.setTimeout(fitRankHolderPagesForPrint, 120);
+    window.addEventListener('beforeprint', fitRankHolderPagesForPrint);
+    const resetAfterPrint = () => {
+      const root = rankHolderPagesRef.current;
+      if (!root) return;
+      root.querySelectorAll('.rank-holder-page-inner').forEach((inner) => {
+        inner.style.zoom = '';
+      });
+      fitRankHolderPagesForPrint();
+    };
+    window.addEventListener('afterprint', resetAfterPrint);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('beforeprint', fitRankHolderPagesForPrint);
+      window.removeEventListener('afterprint', resetAfterPrint);
+    };
+  }, [reportMode, rankHolderPages, activeTemplate, fitRankHolderPagesForPrint]);
 
   // Dynamic font sizes for mark table in print / export PDF
   const tablePrintLabelFontSize = useMemo(() => {
@@ -1166,19 +1212,39 @@ const ReportCardGenerator = ({
         margin: 0;
       }
       @media print {
+        @page {
+          size: ${paperSize} ${orientation};
+          margin: 0;
+        }
+        html, body {
+          width: 100% !important;
+          margin: 0 !important;
+          padding: 0 !important;
+        }
         .progress-report-card-page {
-          height: ${cardPrintHeight};
+          width: 100% !important;
+          max-width: none !important;
+          height: ${cardPrintHeight} !important;
+          max-height: ${cardPrintHeight} !important;
+          overflow: hidden !important;
           page-break-after: always;
           break-after: page;
-          margin: 0;
-          padding: var(--page-pad-x) var(--page-pad-y);
+          page-break-inside: avoid;
+          break-inside: avoid;
+          margin: 0 !important;
+          padding: var(--page-pad-y) var(--page-pad-x) 12mm var(--page-pad-x) !important;
           box-sizing: border-box;
         }
         .progress-report-card-page:last-child {
           page-break-after: auto;
           break-after: auto;
         }
-        body { margin: 0; padding: 0; }
+        .progress-report-card-page .rank-holders-print-block {
+          overflow: visible !important;
+        }
+        .progress-report-card-page .report-card-signatures-wrapper {
+          padding-bottom: 2mm;
+        }
         .print\\:hidden { display: none !important; }
         .no-print { display: none !important; }
       }
@@ -1504,12 +1570,13 @@ const ReportCardGenerator = ({
                   designer, or pick a template built for rank holders.
                 </div>
               )}
-              <div className="space-y-8 print:space-y-0 print-cards-container">
+              <div ref={rankHolderPagesRef} className="space-y-8 print:space-y-0 print-cards-container">
               <style dangerouslySetInnerHTML={{ __html: printStyles }} />
               {rankHolderPages.map((pageClasses, pageIdx) => {
                 const pageNumber = pageIdx + 1;
                 const totalPages = rankHolderPages.length;
                 const isStacked = pageClasses.length > 1;
+                const isDenseStack = pageClasses.length >= 3;
                 const rkCfg = activeTemplate.rankHoldersConfig || {};
                 const headerClassName = pageClasses.map((cls) => cls.name).join(', ');
 
@@ -1517,7 +1584,7 @@ const ReportCardGenerator = ({
                   <div
                     key={`rank-holder-page-${pageIdx}`}
                     style={{ '--page-pad-x': '24px', '--page-pad-y': '24px' }}
-                    className="bg-white border-2 border-slate-900 rounded-3xl p-6 shadow-md print:shadow-none print:border-none print:rounded-none print:m-0 print:p-0 progress-report-card-page max-w-4xl mx-auto relative overflow-hidden flex flex-col min-h-[920px] print:min-h-0"
+                    className="bg-white border-2 border-slate-900 rounded-3xl p-6 pb-[12mm] shadow-md print:shadow-none print:border-none print:rounded-none print:m-0 progress-report-card-page rank-holder-print-page w-full max-w-[210mm] mx-auto relative overflow-hidden flex flex-col h-[296mm] min-h-[296mm] print:min-h-0"
                   >
                     <ExtraComponentLayers
                       currentConfig={activeTemplate}
@@ -1527,7 +1594,7 @@ const ReportCardGenerator = ({
                     />
 
                     <div
-                      className="relative z-10 flex flex-col flex-1 h-full min-h-0 w-full"
+                      className="rank-holder-page-inner relative z-10 flex flex-col flex-1 min-h-0 w-full"
                       style={{
                         gap: isStacked
                           ? `${Math.min(activeTemplate.blockSpacing ?? 12, 12)}px`
@@ -1553,7 +1620,7 @@ const ReportCardGenerator = ({
                               return (
                                 <div
                                   key="rankHolders"
-                                  className="rank-holders-print-block my-auto py-2 flex-1 flex flex-col justify-center gap-3"
+                                  className="rank-holders-print-block my-auto py-2 pb-4 flex-1 flex flex-col justify-center gap-3"
                                 >
                                   {!activeTemplate.showRankHolders
                                     ? null
@@ -1566,8 +1633,8 @@ const ReportCardGenerator = ({
                                             students={clsItem.students}
                                             classNameText={rkCfg.classNameText || clsItem.name}
                                             config={rkCfg}
-                                            size={isStacked ? 'compact' : rkCfg.size}
-                                            isCompact={isStacked || rkCfg.size === 'compact'}
+                                            size={isDenseStack ? 'compact' : rkCfg.size}
+                                            isCompact={isDenseStack || rkCfg.size === 'compact'}
                                           />
                                         </div>
                                       ))}
