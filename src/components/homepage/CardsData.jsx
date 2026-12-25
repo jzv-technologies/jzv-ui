@@ -20,6 +20,7 @@ import DynamicForm from "../DynamicForm";
 import OpeningsModal from "./Openings";
 import { CARD_THEMES } from "../../utils/cardTheme";
 import UsefulLinksModal from "./UsefulLinksModal";
+import DigitalLibraryModal from "./DigitalLibraryModal";
 
 // ─── Tab groups ────────────────────────────────────────────────────────────────
 export const TAB_GROUPS = [
@@ -52,6 +53,7 @@ export const HOME_CARD_SEQUENCE = [
   "my-portal",
   "__about__jzv",
   "__entry__academic",
+  "digital-library",
   "__campus__life",
   "policies",
   "__entry__admission",
@@ -79,6 +81,15 @@ export const getCards = ({
   userRoles = [],
 }) => [
   // ── Standalone ──────────────────────────────────────────────────────────
+  {
+    id: "digital-library",
+    title: "Digital Library",
+    titleKey: "cards.digital_library",
+    icon: "fa-book-open",
+    ...CARD_THEMES.indigo,
+    showAtHome: true,
+    content: <DigitalLibraryModal />,
+  },
   {
     id: "useful-links",
     title: "Useful Links",
