@@ -257,22 +257,45 @@ const describeTransition = (prevStatus, currStatus, gapDelta, meanDelta, bottomD
     else if (meanDelta <= -3 && gapDelta >= -0.5) rawMove = 'down';
   }
 
-  const stayedMastery =
-    prevStatus.shade === 'green-mastery' && currStatus.shade === 'green-mastery';
   const stayedGreen = prevStatus.code === 'GREEN' && currStatus.code === 'GREEN';
+  const allOwnMetricsImproved =
+    gapDelta !== null &&
+    gapDelta <= 0 &&
+    meanDelta !== null &&
+    meanDelta >= 0 &&
+    (bottomDelta === null || bottomDelta >= 0);
+  const strongScoreJumpWithWiderGap =
+    meanDelta !== null &&
+    meanDelta >= 5 &&
+    (bottomDelta === null || bottomDelta > 0) &&
+    gapDelta !== null &&
+    gapDelta > 0;
+  const gapWiderAndFloorFell =
+    gapDelta !== null && gapDelta > 0 && bottomDelta !== null && bottomDelta < 0;
+  const isNotableDrop =
+    (meanDelta !== null && meanDelta <= -8) ||
+    (bottomDelta !== null && bottomDelta <= -12);
 
-  // Never call a still-Red cell "improved", and never call Mastery->Mastery (or Green->Green) with a dip "worsened"
+  // Direction classification with full real-world guardrails
   let direction = 'same';
-  if (isStillRed) {
+  if (allOwnMetricsImproved && rawMove === 'down') {
+    // Own metrics improved across the board, only peers tightened faster (e.g. PCC-4 AR-AL FIQH)
+    direction = 'peer-shift';
+  } else if (strongScoreJumpWithWiderGap && (rawMove === 'down' || isStillRed)) {
+    // Huge avg & B.Avg lift, but wider gap shifted badge down (e.g. GCC-3 AL-SARF)
+    direction = 'mixed-progress';
+  } else if (isStillRed) {
     if (rawMove === 'up' && !scoresDroppedSignificantly) direction = 'easing';
     else if (rawMove === 'down' || scoresDroppedSignificantly) direction = 'worsened';
     else direction = 'still-red';
-  } else if (stayedMastery && (rawMove === 'down' || scoresDroppedSignificantly)) {
-    direction = 'dip';
-  } else if (stayedGreen && !indicatorChanged && (rawMove === 'down' || scoresDroppedSignificantly)) {
-    direction = 'dip';
+  } else if (stayedGreen && (rawMove === 'down' || scoresDroppedSignificantly)) {
+    // Any Green -> Green dip (Mastery -> Mastery, Mastery -> Strong Impact, etc.) uses Amber Dip
+    direction = isNotableDrop ? 'notable-dip' : 'dip';
   } else if (scoresDroppedSignificantly) {
     direction = rawMove === 'up' ? 'slipped' : 'worsened';
+  } else if (rawMove === 'up' && gapWiderAndFloorFell) {
+    // Indicator improved via peer shift while gap widened & B.Avg fell (e.g. GCC-2 AR-AN NAHW)
+    direction = 'peer-gain';
   } else {
     if (rawMove === 'up') direction = 'improved';
     else if (rawMove === 'down') direction = 'worsened';
@@ -297,60 +320,74 @@ const describeTransition = (prevStatus, currStatus, gapDelta, meanDelta, bottomD
           ? `avg ${meanDelta}%`
           : 'avg flat';
 
-  let floorNote = '';
-  if (bottomDelta !== null) {
-    if (meanDelta !== null && meanDelta >= 1 && bottomDelta <= -0.5) {
-      floorNote = ` (avg rose, but B.Avg fell ${bottomDelta}%)`;
-    } else if (meanDelta !== null && meanDelta >= 1 && bottomDelta >= 1) {
-      floorNote = ` (floor lifted: B.Avg +${bottomDelta}%)`;
-    } else if (bottomDelta > 0) {
-      floorNote = `, B.Avg +${bottomDelta}%`;
-    } else if (bottomDelta < 0) {
-      floorNote = `, B.Avg ${bottomDelta}%`;
-    }
-  }
+  const bottomPhrase =
+    bottomDelta === null
+      ? ''
+      : bottomDelta > 0
+        ? `B.Avg +${bottomDelta}%`
+        : bottomDelta < 0
+          ? `B.Avg ${bottomDelta}%`
+          : 'B.Avg flat';
+
+  const metricsClause = [gapPhrase, avgPhrase, bottomPhrase].filter(Boolean).join(', ');
+  const floorLiftTag =
+    meanDelta !== null && meanDelta >= 1 && bottomDelta !== null && bottomDelta >= 1
+      ? ' — floor lifted'
+      : meanDelta !== null && meanDelta >= 1 && bottomDelta !== null && bottomDelta <= -0.5
+        ? ' — avg rose, but B.Avg fell'
+        : '';
 
   let landingPhrase = '';
-  if (direction === 'slipped') {
+  if (direction === 'peer-shift') {
+    landingPhrase = `Own metrics improved, though peers tightened faster`;
+  } else if (direction === 'mixed-progress') {
+    landingPhrase = `Scores & floor rose strongly, though gap widened — coach lower tail`;
+  } else if (direction === 'peer-gain') {
+    landingPhrase = `Moved to ${getShadeMeta(currStatus).short} vs. peers, but gap widened & B.Avg fell`;
+  } else if (direction === 'notable-dip') {
+    landingPhrase = `Still ${getShadeMeta(currStatus).short}, but scores dipped noticeably — watch lower tail`;
+  } else if (direction === 'dip') {
+    landingPhrase = `Still ${getShadeMeta(currStatus).short} with a slight dip`;
+  } else if (direction === 'slipped') {
     landingPhrase = `Moved to ${getShadeMeta(currStatus).short} vs. peers, but scores dropped`;
   } else if (currStatus.shade === 'green-mastery') {
     landingPhrase = indicatorChanged
-      ? 'Reached Model Delivery — continue / enrich'
-      : 'Held in Model Delivery — continue / enrich';
+      ? `Reached Model Delivery${floorLiftTag || ' — continue / enrich'}`
+      : `Held in Model Delivery${floorLiftTag || ' — continue / enrich'}`;
   } else if (currStatus.shade === 'green-strong-spread') {
-    landingPhrase = 'Strong Impact — tighten a few concepts';
+    landingPhrase = `Strong Impact${floorLiftTag || ' — tighten a few concepts'}`;
   } else if (currStatus.shade === 'green-steady') {
     landingPhrase = indicatorChanged
-      ? 'On Track — continue / push toward 75%+'
-      : 'Stayed On Track — push toward 75%+';
+      ? `On Track${floorLiftTag || ' — push toward 75%+'}`
+      : `Stayed On Track${floorLiftTag || ' — push toward 75%+'}`;
   } else if (currStatus.code === 'PURPLE') {
     landingPhrase = 'Re-teach Core Concepts (<50% avg, tight gap)';
   } else if (currStatus.shade === 'red-critical') {
     landingPhrase =
       direction === 'easing'
-        ? 'Eased slightly, still Priority Review — remedial teaching'
+        ? `Eased slightly, still Priority Review${floorLiftTag}`
         : 'Priority Intervention (<50% avg, wide gap)';
   } else if (currStatus.shade === 'red-failing') {
     landingPhrase =
       direction === 'easing'
-        ? 'Eased slightly, still Needs Support — remedial teaching'
+        ? `Eased slightly, still Needs Support${floorLiftTag}`
         : 'Needs Remedial Support (<50% avg)';
   } else if (currStatus.shade === 'red-high-risk') {
     landingPhrase =
       direction === 'easing'
-        ? 'Gap eased, still Close the Gap — remedial coaching'
+        ? `Gap eased, still Close the Gap${floorLiftTag}`
         : 'Close the Gap — small-group coaching needed';
   } else if (currStatus.shade === 'amber-top-heavy') {
-    landingPhrase = 'Strong Top, Lift Tail — support lower 35%';
+    landingPhrase = `Strong Top, Lift Tail${floorLiftTag || ' — support lower 35%'}`;
   } else {
-    landingPhrase = 'Check Pacing — targeted revision needed';
+    landingPhrase = `Check Pacing${floorLiftTag || ' — targeted revision needed'}`;
   }
 
   return {
     direction,
     indicatorChanged,
     rankDelta,
-    summary: `${landingPhrase} (${[gapPhrase, avgPhrase].filter(Boolean).join(', ')})${floorNote}.`,
+    summary: `${landingPhrase} (${metricsClause}).`,
   };
 };
 
@@ -876,7 +913,7 @@ const ExamScheduleComparisonTab = ({
       headers.join(','),
       ...rows.map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(',')),
     ].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -1388,6 +1425,26 @@ const ExamScheduleComparisonTab = ({
                           {row.direction === 'dip' && (
                             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300/70 font-bold text-[10px] mr-1">
                               <i className="fas fa-arrow-trend-down text-[9px]" /> Slight Dip
+                            </span>
+                          )}
+                          {row.direction === 'notable-dip' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 border border-amber-400/70 font-bold text-[10px] mr-1">
+                              <i className="fas fa-arrow-trend-down text-[9px]" /> Notable Dip
+                            </span>
+                          )}
+                          {row.direction === 'mixed-progress' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-100 text-teal-900 border border-teal-300/70 font-bold text-[10px] mr-1">
+                              <i className="fas fa-arrows-left-right text-[9px]" /> Mixed Progress
+                            </span>
+                          )}
+                          {row.direction === 'peer-shift' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300/70 font-bold text-[10px] mr-1">
+                              Peer Shift
+                            </span>
+                          )}
+                          {row.direction === 'peer-gain' && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-300/70 font-bold text-[10px] mr-1">
+                              Peer Gain
                             </span>
                           )}
                           {row.direction === 'easing' && (
