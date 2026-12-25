@@ -6,6 +6,11 @@
       "source": "/english/reading",
       "destination": "/english/reading/",
       "permanent": true
+    },
+    {
+      "source": "/arabic/asan-nahw",
+      "destination": "/arabic/asan-nahw/",
+      "permanent": true
     }
   ],
   "rewrites": [
@@ -16,6 +21,14 @@
     {
       "source": "/english/reading/:path*",
       "destination": "https://english-reading-digital.vercel.app/:path*"
+    },
+    {
+      "source": "/arabic/asan-nahw/",
+      "destination": "https://asan-nahw-digital.vercel.app/"
+    },
+    {
+      "source": "/arabic/asan-nahw/:path*",
+      "destination": "https://asan-nahw-digital.vercel.app/:path*"
     },
     {
       "source": "/(.*)",
