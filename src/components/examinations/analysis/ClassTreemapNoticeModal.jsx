@@ -183,6 +183,23 @@ const buildTreemapSvgMarkup = (rects, svgW, svgH, showDetails = true) => {
         }
       }
 
+      // Low Bottom Avg (<50% B.Avg) identification pill at bottom of Treemap box
+      const isLowFloor =
+        r.bottomAvg !== null && r.bottomAvg !== undefined && Number(r.bottomAvg) < 50;
+      if (isLowFloor && tw >= 56 && th >= 48) {
+        const pillW = Math.min(tw - 10, isTiny ? 66 : 92);
+        const pillH = isTiny ? 13 : 16;
+        const pillX = cx - pillW / 2;
+        const pillY = ty + th - pillH - 4;
+        const pillFont = isTiny ? 7 : 8.5;
+        lines.push(
+          `<rect x="${pillX}" y="${pillY}" width="${pillW}" height="${pillH}" rx="${pillH / 2}" ry="${pillH / 2}" fill="#FFFFFF" stroke="#DC2626" stroke-width="1.25" />`
+        );
+        lines.push(
+          `<text x="${cx}" y="${pillY + pillH * 0.72}" text-anchor="middle" fill="#DC2626" font-size="${pillFont}" font-weight="900" font-family="Inter, system-ui, sans-serif">Low Bottom Avg</text>`
+        );
+      }
+
       return `
         <g>
           <rect x="${tx}" y="${ty}" width="${tw}" height="${th}" rx="10" ry="10" fill="${bg}" stroke="#FFFFFF" stroke-width="2" />
@@ -207,7 +224,7 @@ const ClassTreemapNoticeModal = ({
   initialClassId = '',
 }) => {
   const [selectedClassId, setSelectedClassId] = useState('');
-  const [sizeBy, setSizeBy] = useState('avg'); // 'avg' | 'gap' | 'equal'
+  const [sizeBy, setSizeBy] = useState('gap'); // 'gap' | 'avg' | 'equal'
   const [showDetails, setShowDetails] = useState(true);
 
   useEffect(() => {
@@ -321,7 +338,7 @@ const ClassTreemapNoticeModal = ({
       <section class="poster-page">
         <header class="poster-header">
           <div class="header-left">
-            <img src="${window.location.origin}/media/jzv-cap-logo.png" alt="Logo" class="logo" onerror="this.style.display='none'" />
+            <img src="${window.location.origin}/media/jzv-round-round-white-bg.png" alt="Logo" class="logo" onerror="this.style.display='none'" />
             <div>
               <div class="eyebrow">CLASSROOM NOTICE BOARD · SUBJECT PERFORMANCE TREEMAP</div>
               <h1 class="title">${escapeHtml(poster.cls.name)} — ${escapeHtml(schedule?.name || 'Examination')}</h1>
@@ -356,8 +373,8 @@ const ClassTreemapNoticeModal = ({
             <span class="leg"><i style="background:#008000"></i>Model Delivery</span>
             <span class="leg"><i style="background:#00B050"></i>Strong Impact</span>
             <span class="leg"><i style="background:#92D050"></i>On Track</span>
-            <span class="leg"><i style="background:#FFC000"></i>Lift Tail / Check Pacing</span>
-            <span class="leg"><i style="background:#FF9999"></i>Close Gap</span>
+            <span class="leg"><i style="background:#FFC000"></i>Coach Strugglers / Check Pacing</span>
+            <span class="leg"><i style="background:#FF9999"></i>Subject Gap</span>
             <span class="leg"><i style="background:#FF0000"></i>Needs Support</span>
             <span class="leg"><i style="background:#C00000"></i>Priority Review</span>
             <span class="leg"><i style="background:#3399FF"></i>Re-teach Class</span>
@@ -464,9 +481,19 @@ const ClassTreemapNoticeModal = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-white rounded-3xl border border-light-border shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150">
+      <div className="bg-white rounded-3xl border border-light-border shadow-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden animate-in zoom-in-95 duration-150 relative">
+        {/* Top-Right Pinned Close Button */}
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute top-3.5 right-4 z-20 w-8 h-8 rounded-xl bg-slate-200/80 hover:bg-slate-300 text-slate-600 flex items-center justify-center cursor-pointer transition-colors"
+          title="Close"
+        >
+          <i className="fas fa-times text-xs" />
+        </button>
+
         {/* Top Controls Header */}
-        <div className="px-5 py-3.5 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
+        <div className="px-5 pr-14 py-3.5 border-b border-slate-100 bg-slate-50/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
               <i className="fas fa-th-large text-sm" />
@@ -549,15 +576,6 @@ const ClassTreemapNoticeModal = ({
                 <span>Print All ({classes.length})</span>
               </button>
             )}
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-xl bg-slate-200/70 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
-              title="Close"
-            >
-              <i className="fas fa-times text-xs" />
-            </button>
           </div>
         </div>
 
@@ -575,7 +593,7 @@ const ClassTreemapNoticeModal = ({
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
                 <div className="flex items-center gap-3">
                   <img
-                    src="/media/jzv-cap-logo.png"
+                    src="/media/jzv-round-round-white-bg.png"
                     alt="JZV"
                     className="w-10 h-10 object-contain shrink-0"
                     onError={(e) => {
@@ -635,8 +653,8 @@ const ClassTreemapNoticeModal = ({
                     { bg: '#008000', label: 'Model Delivery' },
                     { bg: '#00B050', label: 'Strong Impact' },
                     { bg: '#92D050', label: 'On Track' },
-                    { bg: '#FFC000', label: 'Lift Tail / Check Pacing' },
-                    { bg: '#FF9999', label: 'Close Gap' },
+                    { bg: '#FFC000', label: 'Coach Strugglers / Check Pacing' },
+                    { bg: '#FF9999', label: 'Subject Gap' },
                     { bg: '#FF0000', label: 'Needs Support' },
                     { bg: '#C00000', label: 'Priority Review' },
                     { bg: '#3399FF', label: 'Re-teach Class' },

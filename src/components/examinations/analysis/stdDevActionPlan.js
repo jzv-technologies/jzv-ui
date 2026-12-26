@@ -37,14 +37,14 @@ export const REVIEW_GUIDE_CONTENT = {
       amber: {
         title: 'Amber — Monitor & Adjust',
         actionBadge: 'Monitor / Targeted support',
-        body: 'Strong Top, Lift Tail (≥75% Avg, Wide Gap) or Uneven Grasp — Check Pacing (50–74.9% Avg, Moderate Gap). Overall average passes, but some learners need targeted support.',
+        body: 'Coach Strugglers (≥75% Avg, Wide Gap) or Uneven Grasp — Check Pacing (50–74.9% Avg, Moderate Gap). Overall average passes, but some learners need targeted support.',
         actionLead: 'Action:',
         actionText: 'Monitor bottom 35% (B.Avg), provide targeted revision, and compare pacing with Green peer classes.',
       },
       red: {
         title: 'Red — Remedial Support Needed',
         actionBadge: 'Remedial teaching',
-        body: 'Close the Gap (50–74.9% Avg, Wide Gap), Needs Remedial Support (<50% Avg, Moderate Gap), or Priority Intervention (<50% Avg, Wide Gap).',
+        body: 'Subject Gap (50–74.9% Avg, Wide Gap), Needs Remedial Support (<50% Avg, Moderate Gap), or Priority Intervention (<50% Avg, Wide Gap).',
         actionLead: 'Action:',
         actionText: 'Run structured small-group remedial teaching for students below 50% without slowing top performers.',
       },
@@ -401,9 +401,9 @@ export const evaluateStdDevStatus = (
         modalFormulaBgClass: 'bg-black/10 text-[#422006]',
         subTextClass: 'text-[#422006]/85',
         showCautionIcon: isFloorFailing,
-        cellTag: 'Lift Tail',
-        label: 'Strong Top, Lift Tail',
-        shadeLabel: 'Strong Top, Lift Tail',
+        cellTag: 'Coach Strugglers',
+        label: 'Coach Strugglers',
+        shadeLabel: 'Coach Strugglers',
         shadeLabelUr: 'کمزور طلبہ کو ساتھ لائیں',
         teacherAction: 'Monitor / Targeted support',
         teacherActionUr: 'نگرانی / مخصوص معاونت',
@@ -485,10 +485,10 @@ export const evaluateStdDevStatus = (
       modalFormulaBgClass: 'bg-black/10 text-[#7F1D1D]',
       subTextClass: 'text-[#7F1D1D]/85',
       showCautionIcon: isFloorFailing,
-      cellTag: 'Close Gap',
-      label: 'Close the Gap',
-      shadeLabel: 'Close the Gap',
-      shadeLabelUr: 'فرق کم کریں (Close Gap)',
+      cellTag: 'Subject Gap',
+      label: 'Subject Gap',
+      shadeLabel: 'Subject Gap',
+      shadeLabelUr: 'مضمون کا فرق (Subject Gap)',
       teacherAction: 'Remedial teaching',
       teacherActionUr: 'ریمیڈیل تدریس',
       actionIcon: 'fa-life-ring',
@@ -1095,7 +1095,7 @@ export const buildCellActionPlan = (
   } else if (status.code === 'AMBER') {
     headline =
       status.shade === 'amber-top-heavy'
-        ? 'Strong Top, Lift Tail — Monitor / Targeted Support'
+        ? 'Coach Strugglers — Monitor / Targeted Support'
         : 'Uneven Grasp — Check Pacing';
     whatItReveals = `${className}${peerSnippet} has a passing average (${meanMark}%) in ${subjectName}, but the Marks Gap (${A1} vs class ${B1 ?? '—'} and Peer Group ${C1 ?? '—'}) indicates uneven grasp across learners. ${rangeSnippet} ${strugglingSnippet}`;
     actions.push(
@@ -1116,7 +1116,7 @@ export const buildCellActionPlan = (
         ? 'Priority Intervention — Urgent Remedial Teaching'
         : status.shade === 'red-failing'
           ? 'Needs Remedial Support — Simplify & Coach Key Topics'
-          : 'Close the Gap — Small-Group Remedial Coaching';
+          : 'Subject Gap — Small-Group Remedial Coaching';
     whatItReveals = `${className}${peerSnippet} requires intervention in ${subjectName} (Avg ${meanMark}%, Gap ${A1} vs class ${B1 ?? '—'} and Peer Group ${C1 ?? '—'}). ${rangeSnippet} ${strugglingSnippet}`;
     actions.push(
       {

@@ -58,6 +58,8 @@ const ExamStdDevHeatmapTab = ({
   allPeerGroups = [],
   allPeerGroupClasses = [],
   onOpenPeerGroups = null,
+  lang = 'en',
+  tabActionsRef = null,
 }) => {
   // Option: Include A1 <= 5.0 in Tight Gap Rule
   const [allowThresholdOverride, setAllowThresholdOverride] = useState(true);
@@ -77,8 +79,8 @@ const ExamStdDevHeatmapTab = ({
   // Toggle plain-English / Urdu Review & Action Guide panel
   const [showActionGuide, setShowActionGuide] = useState(false);
 
-  // Language for Review & Action Guide, Priority Highlights, and Runtime Action Plan Modal ('en' | 'ur')
-  const [guideLang, setGuideLang] = useState('en');
+  // Language controlled from Global Header Toolbar ('en' | 'ur')
+  const guideLang = lang || 'en';
   const isUrdu = guideLang === 'ur';
   const copy = REVIEW_GUIDE_CONTENT[guideLang] || REVIEW_GUIDE_CONTENT.en;
 
@@ -507,7 +509,25 @@ const ExamStdDevHeatmapTab = ({
   }, [activeCellDetail, guideLang]);
 
   // Export Matrix to CSV (Respects Transpose View)
-  const handleExportCSV = () => {
+    // Register Export & Print (Notice Board Treemap) with Global Header
+    useEffect(() => {
+      if (!tabActionsRef) return;
+      tabActionsRef.current = {
+        onExport: handleExportCSV,
+        onPrint: () => {
+          if (targetClasses.length > 0) {
+            setTreemapClassId(String(targetClasses[0].id));
+          }
+        },
+      };
+      return () => {
+        if (tabActionsRef.current) {
+          tabActionsRef.current = { onExport: null, onPrint: null };
+        }
+      };
+    });
+
+    const handleExportCSV = () => {
     if (targetClasses.length === 0 || targetSubjects.length === 0) return;
 
     if (!isTransposed) {
@@ -667,7 +687,6 @@ const ExamStdDevHeatmapTab = ({
               </h3>
             </div>
             <div className="flex items-center gap-2 shrink-0" dir="ltr">
-              <LanguageToggle lang={guideLang} onChange={setGuideLang} />
               <button
                 type="button"
                 onClick={() => setActiveCellDetail(null)}
@@ -1099,7 +1118,6 @@ const ExamStdDevHeatmapTab = ({
                 </p>
               </div>
             </div>
-            <LanguageToggle lang={guideLang} onChange={setGuideLang} />
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1292,19 +1310,7 @@ const ExamStdDevHeatmapTab = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Classroom Notice Board Treemap Poster */}
-            <button
-              type="button"
-              onClick={() => setTreemapClassId(targetClasses[0] ? String(targetClasses[0].id) : '')}
-              disabled={targetClasses.length === 0}
-              className="px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 text-xs font-bold transition-all cursor-pointer shadow-2xs flex items-center gap-1.5 disabled:opacity-40"
-              title="Open printable A4 Classroom Notice Board Treemap poster"
-            >
-              <i className="fas fa-th-large" />
-              <span>Notice Board Treemap</span>
-            </button>
-
-            {/* Plain-English / Urdu Review & Action Guide Toggle */}
+            {/* Collapsible Guide & Legend Drawer Toggle */}
             <button
               type="button"
               onClick={() => setShowActionGuide((prev) => !prev)}
@@ -1313,16 +1319,13 @@ const ExamStdDevHeatmapTab = ({
                   ? 'bg-indigo-600 text-white border-indigo-700'
                   : 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'
               }`}
-              title="Open plain-language guide (English / Urdu) on how to read colors and take action"
+              title="Toggle Color Legend, Classification Matrix & Action Guide"
             >
               <i className="fas fa-book-open-reader" />
               <span className={isUrdu ? 'urdu-text text-base !leading-normal' : ''}>
-                {showActionGuide ? copy.guideButtonClose : copy.guideButtonOpen}
+                {showActionGuide ? copy.guideButtonClose : 'Guide & Legend'}
               </span>
             </button>
-
-            {/* Quick English / Urdu Toggle in Toolbar */}
-            <LanguageToggle lang={guideLang} onChange={setGuideLang} />
 
             {/* Show Mean % inside cells */}
             <label className="flex items-center gap-1.5 text-xs font-bold text-dark-primary bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 rounded-xl cursor-pointer hover:bg-slate-100 transition-colors shadow-2xs select-none">
@@ -1374,17 +1377,6 @@ const ExamStdDevHeatmapTab = ({
               />
               <span className="text-[11px]">A1 ≤ 5.0 → Green</span>
             </label>
-
-            {/* Export */}
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="p-2 rounded-xl border border-light-border text-dark-muted hover:text-dark-primary hover:bg-slate-50 transition-all cursor-pointer shadow-2xs text-xs font-bold flex items-center gap-1.5"
-              title="Export Heatmap to CSV"
-            >
-              <i className="fas fa-file-excel text-emerald-600" />
-              <span className="hidden sm:inline">Export</span>
-            </button>
           </div>
         </div>
 
@@ -1414,7 +1406,6 @@ const ExamStdDevHeatmapTab = ({
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0" dir="ltr">
-                <LanguageToggle lang={guideLang} onChange={setGuideLang} />
                 <button
                   type="button"
                   onClick={() => setShowActionGuide(false)}
@@ -1673,7 +1664,8 @@ const ExamStdDevHeatmapTab = ({
           )
         )}
 
-        {/* ── 4-Family Pastel Legend with Teacher Action Indicators ── */}
+        {/* ── 4-Family Pastel Legend (shown inside Guide & Legend drawer) ── */}
+        {showActionGuide && (
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 p-3 bg-slate-50/80 border border-slate-200/70 rounded-2xl">
           {/* Green */}
           <div className="flex items-start gap-2">
@@ -1717,7 +1709,7 @@ const ExamStdDevHeatmapTab = ({
                 </span>
               </div>
               <p className="text-[10px] text-slate-600 leading-tight mt-0.5">
-                <strong>Check Pacing</strong> (50–74.9%) · <strong>Lift Tail</strong> (≥75%)
+                <strong>Check Pacing</strong> (50–74.9%) · <strong>Coach Strugglers</strong> (≥75%)
               </p>
             </div>
           </div>
@@ -1737,7 +1729,7 @@ const ExamStdDevHeatmapTab = ({
                 </span>
               </div>
               <p className="text-[10px] text-slate-600 leading-tight mt-0.5">
-                <strong>Close Gap</strong> · <strong>Needs Support</strong> ·{' '}
+                <strong>Subject Gap</strong> · <strong>Needs Support</strong> ·{' '}
                 <strong>Priority Review</strong>
               </p>
             </div>
@@ -1764,6 +1756,7 @@ const ExamStdDevHeatmapTab = ({
             </div>
           </div>
         </div>
+        )}
 
         {/* ── Heatmap Table ── */}
         {targetClasses.length === 0 || targetSubjects.length === 0 ? (

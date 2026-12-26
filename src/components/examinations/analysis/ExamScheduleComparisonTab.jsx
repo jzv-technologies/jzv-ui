@@ -14,6 +14,7 @@ import { supabase } from '../../../utils/supabase';
 import MultiSelectDropdown from '../../MultiSelectDropdown';
 import { evaluateStdDevStatus, computeBottomGroupStats } from './stdDevActionPlan';
 import { resolvePeerGroupsForSchedule } from './peerGroupUtils';
+import ExamComparisonNoticeModal from './ExamComparisonNoticeModal';
 
 /**
  * Determine chronological timestamp for comparing two exam schedules.
@@ -177,7 +178,7 @@ const SHADE_META = {
     pillClass: 'bg-[#92D050] text-[#1A2E05] border-[#7AB838]',
   },
   'amber-top-heavy': {
-    short: 'Lift Tail',
+    short: 'Coach Strugglers',
     rank: 3.4,
     pillClass: 'bg-[#FFC000] text-[#422006] border-[#D9A300]',
   },
@@ -187,7 +188,7 @@ const SHADE_META = {
     pillClass: 'bg-[#FFC000] text-[#422006] border-[#D9A300]',
   },
   'red-high-risk': {
-    short: 'Close Gap',
+    short: 'Subject Gap',
     rank: 1.5,
     pillClass: 'bg-[#FF9999] text-[#7F1D1D] border-[#F27979]',
   },
@@ -375,10 +376,10 @@ const describeTransition = (prevStatus, currStatus, gapDelta, meanDelta, bottomD
   } else if (currStatus.shade === 'red-high-risk') {
     landingPhrase =
       direction === 'easing'
-        ? `Gap eased, still Close the Gap${floorLiftTag}`
-        : 'Close the Gap — small-group coaching needed';
+        ? `Gap eased, still Subject Gap${floorLiftTag}`
+        : 'Subject Gap — small-group coaching needed';
   } else if (currStatus.shade === 'amber-top-heavy') {
-    landingPhrase = `Strong Top, Lift Tail${floorLiftTag || ' — support lower 35%'}`;
+    landingPhrase = `Coach Strugglers${floorLiftTag || ' — support lower 35%'}`;
   } else {
     landingPhrase = `Check Pacing${floorLiftTag || ' — targeted revision needed'}`;
   }
@@ -395,7 +396,7 @@ const IndicatorPill = ({ status }) => {
   const meta = getShadeMeta(status);
   return (
     <span
-      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap shrink-0 ${meta.pillClass}`}
+      className={`inline-flex items-center justify-center w-[116px] px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap truncate shrink-0 text-center ${meta.pillClass}`}
       title={status?.laymanTitle || meta.short}
     >
       {meta.short}
@@ -415,6 +416,7 @@ const ExamScheduleComparisonTab = ({
   baseEntries = [],
   allPeerGroups = [],
   allPeerGroupClasses = [],
+  tabActionsRef = null,
 }) => {
   const [compareScheduleId, setCompareScheduleId] = useState('');
   const [compareResults, setCompareResults] = useState([]);
@@ -425,6 +427,14 @@ const ExamScheduleComparisonTab = ({
   const [sortDir, setSortDir] = useState('desc');
   const [rowFilter, setRowFilter] = useState('all'); // 'all' | 'changed' | 'improved' | 'easing' | 'worsened' | 'to-red' | 'to-green'
   const [tableSubjectIds, setTableSubjectIds] = useState([]); // local subject filter in table header
+  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [colFilters, setColFilters] = useState({
+    classes: [],
+    subjects: [],
+    indicators: [],
+    trends: [],
+    conclusion: '',
+  });
 
   // Auto-select a different schedule for comparison if available
   useEffect(() => {
@@ -838,6 +848,44 @@ const ExamScheduleComparisonTab = ({
     };
   }, [subjectFilteredRows]);
 
+  // Dynamic multi-select filter options derived from current comparison rows
+  const filterOptions = useMemo(() => {
+    const clsSet = new Set();
+    const subSet = new Set();
+    const indSet = new Set();
+    subjectFilteredRows.forEach((r) => {
+      if (r.className) clsSet.add(r.className);
+      if (r.subjectName) subSet.add(r.subjectName);
+      if (r.prevStatus?.code !== 'NONE' && r.currStatus?.code !== 'NONE') {
+        indSet.add(`${getShadeMeta(r.prevStatus).short} → ${getShadeMeta(r.currStatus).short}`);
+      }
+    });
+    return {
+      classes: Array.from(clsSet)
+        .sort((a, b) => a.localeCompare(b))
+        .map((c) => ({ id: c, label: c })),
+      subjects: Array.from(subSet)
+        .sort((a, b) => a.localeCompare(b))
+        .map((s) => ({ id: s, label: s })),
+      indicators: Array.from(indSet)
+        .sort((a, b) => a.localeCompare(b))
+        .map((ind) => ({ id: ind, label: ind })),
+      trends: [
+        { id: 'improved', label: 'Improved' },
+        { id: 'dip', label: 'Slight Dip' },
+        { id: 'notable-dip', label: 'Notable Dip' },
+        { id: 'mixed-progress', label: 'Mixed Progress' },
+        { id: 'peer-shift', label: 'Peer Shift' },
+        { id: 'peer-gain', label: 'Peer Gain' },
+        { id: 'easing', label: 'Easing (Still Red)' },
+        { id: 'still-red', label: 'Still Red' },
+        { id: 'slipped', label: 'Slipped' },
+        { id: 'worsened', label: 'Worsened' },
+        { id: 'same', label: 'Steady' },
+      ],
+    };
+  }, [subjectFilteredRows]);
+
   // Filtered + Sorted Rows
   const visibleRows = useMemo(() => {
     let list = [...subjectFilteredRows];
@@ -851,6 +899,27 @@ const ExamScheduleComparisonTab = ({
     else if (rowFilter === 'to-green')
       list = list.filter((r) => r.currStatus.code === 'GREEN' && r.prevStatus.code !== 'NONE');
 
+    // Per-column multi-select & text filters
+    if (colFilters.classes.length > 0) {
+      list = list.filter((r) => colFilters.classes.includes(r.className));
+    }
+    if (colFilters.subjects.length > 0) {
+      list = list.filter((r) => colFilters.subjects.includes(r.subjectName));
+    }
+    if (colFilters.indicators.length > 0) {
+      list = list.filter((r) => {
+        const key = `${getShadeMeta(r.prevStatus).short} → ${getShadeMeta(r.currStatus).short}`;
+        return colFilters.indicators.includes(key);
+      });
+    }
+    if (colFilters.trends.length > 0) {
+      list = list.filter((r) => colFilters.trends.includes(r.direction));
+    }
+    if (colFilters.conclusion.trim()) {
+      const q = colFilters.conclusion.toLowerCase().trim();
+      list = list.filter((r) => (r.summary || '').toLowerCase().includes(q));
+    }
+
     list.sort((a, b) => {
       let valA = a[sortKey];
       let valB = b[sortKey];
@@ -862,12 +931,30 @@ const ExamScheduleComparisonTab = ({
       return sortDir === 'asc' ? valA - valB : valB - valA;
     });
     return list;
-  }, [subjectFilteredRows, rowFilter, sortKey, sortDir]);
+  }, [subjectFilteredRows, rowFilter, colFilters, sortKey, sortDir]);
 
   const handleSort = (key) => {
     setSortKey(key);
     setSortDir((prev) => (sortKey === key && prev === 'asc' ? 'desc' : 'asc'));
   };
+
+  // Register Export & Print (Notice Board Progress Print) with Global Header
+  useEffect(() => {
+    if (!tabActionsRef) return;
+    tabActionsRef.current = {
+      onExport: handleExportCSV,
+      onPrint: () => {
+        if (visibleRows.length > 0) {
+          setShowPrintModal(true);
+        }
+      },
+    };
+    return () => {
+      if (tabActionsRef.current) {
+        tabActionsRef.current = { onExport: null, onPrint: null };
+      }
+    };
+  });
 
   const handleExportCSV = () => {
     if (subjectFilteredRows.length === 0) return;
@@ -994,17 +1081,6 @@ const ExamScheduleComparisonTab = ({
                   );
                 })}
             </select>
-
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              disabled={subjectFilteredRows.length === 0}
-              className="px-3 py-2 rounded-xl border border-light-border text-dark-muted hover:text-dark-primary hover:bg-slate-50 transition-all cursor-pointer shadow-2xs text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
-              title="Export Exam Comparison to CSV"
-            >
-              <i className="fas fa-file-excel text-emerald-600" />
-              <span className="hidden sm:inline">Export</span>
-            </button>
           </div>
         </div>
 
@@ -1255,52 +1331,124 @@ const ExamScheduleComparisonTab = ({
                   <tr>
                     <th
                       onClick={() => handleSort('className')}
-                      className="py-3 px-4 cursor-pointer hover:text-dark-primary select-none sticky left-0 bg-slate-50 z-10 whitespace-nowrap"
+                      className="py-2.5 px-3 w-[92px] min-w-[92px] max-w-[92px] cursor-pointer hover:text-dark-primary select-none sticky left-0 bg-slate-50 z-10 whitespace-nowrap"
                     >
-                      Class
+                      Class {sortKey === 'className' && <i className={`fas fa-sort-${sortDir === 'asc' ? 'up' : 'down'} ml-0.5 text-violet-600`} />}
                     </th>
                     <th
                       onClick={() => handleSort('subjectName')}
-                      className="py-3 px-3 cursor-pointer hover:text-dark-primary select-none whitespace-nowrap"
+                      className="py-2.5 px-3 cursor-pointer hover:text-dark-primary select-none whitespace-nowrap"
                     >
-                      Subject
+                      Subject {sortKey === 'subjectName' && <i className={`fas fa-sort-${sortDir === 'asc' ? 'up' : 'down'} ml-0.5 text-violet-600`} />}
                     </th>
-                    <th className="py-3 px-2.5 text-right w-[108px] max-w-[112px] whitespace-normal align-top">
+                    <th
+                      onClick={() => handleSort('prevGap')}
+                      className="py-2.5 px-2.5 text-right w-[108px] min-w-[108px] max-w-[108px] whitespace-normal align-top cursor-pointer hover:text-dark-primary select-none"
+                    >
                       <div className="leading-tight line-clamp-2" title={previousSchedule.name}>
                         {previousSchedule.name}
                       </div>
                       <div className="text-[9px] text-indigo-700 font-black normal-case mt-0.5">
-                        (Previous)
+                        (Previous) {sortKey === 'prevGap' && <i className={`fas fa-sort-${sortDir === 'asc' ? 'up' : 'down'} text-violet-600`} />}
                       </div>
                     </th>
-                    <th className="py-3 px-2.5 text-right w-[108px] max-w-[112px] whitespace-normal align-top">
+                    <th
+                      onClick={() => handleSort('currGap')}
+                      className="py-2.5 px-2.5 text-right w-[108px] min-w-[108px] max-w-[108px] whitespace-normal align-top cursor-pointer hover:text-dark-primary select-none"
+                    >
                       <div className="leading-tight line-clamp-2" title={currentSchedule.name}>
                         {currentSchedule.name}
                       </div>
                       <div className="text-[9px] text-pink-700 font-black normal-case mt-0.5">
-                        (Current)
+                        (Current) {sortKey === 'currGap' && <i className={`fas fa-sort-${sortDir === 'asc' ? 'up' : 'down'} text-violet-600`} />}
                       </div>
                     </th>
                     <th
                       onClick={() => handleSort('gapDelta')}
-                      className="py-3 px-3 cursor-pointer hover:text-dark-primary select-none text-right whitespace-nowrap"
+                      className="py-2.5 px-2.5 w-[108px] min-w-[108px] max-w-[108px] cursor-pointer hover:text-dark-primary select-none text-right whitespace-nowrap"
                     >
-                      Gap Δ / Avg Δ
+                      Gap Δ / Avg Δ {sortKey === 'gapDelta' && <i className={`fas fa-sort-${sortDir === 'asc' ? 'up' : 'down'} ml-0.5 text-violet-600`} />}
                     </th>
                     <th
                       onClick={() => handleSort('rankDelta')}
-                      className="py-3 px-3 cursor-pointer hover:text-dark-primary select-none whitespace-nowrap min-w-[295px]"
+                      className="py-2.5 px-3 cursor-pointer hover:text-dark-primary select-none whitespace-nowrap"
                     >
-                      Indicator Change
+                      Indicator Change {sortKey === 'rankDelta' && <i className={`fas fa-sort-${sortDir === 'asc' ? 'up' : 'down'} ml-0.5 text-violet-600`} />}
                     </th>
-                    <th className="py-3 px-3 w-[230px] max-w-[240px]">Conclusion</th>
+                    <th
+                      onClick={() => handleSort('direction')}
+                      className="py-2.5 px-3 cursor-pointer hover:text-dark-primary select-none whitespace-nowrap"
+                    >
+                      Trend {sortKey === 'direction' && <i className={`fas fa-sort-${sortDir === 'asc' ? 'up' : 'down'} ml-0.5 text-violet-600`} />}
+                    </th>
+                    <th
+                      onClick={() => handleSort('summary')}
+                      className="py-2.5 px-3 cursor-pointer hover:text-dark-primary select-none min-w-[200px]"
+                    >
+                      Conclusion {sortKey === 'summary' && <i className={`fas fa-sort-${sortDir === 'asc' ? 'up' : 'down'} ml-0.5 text-violet-600`} />}
+                    </th>
+                  </tr>
+                  {/* Per-Column Filter Row */}
+                  <tr className="bg-white border-t border-slate-100 normal-case font-normal">
+                    <th className="p-1.5 sticky left-0 bg-white z-20">
+                      <MultiSelectDropdown
+                        label=""
+                        placeholder="All"
+                        options={filterOptions.classes}
+                        selected={colFilters.classes}
+                        onChange={(vals) => setColFilters((p) => ({ ...p, classes: vals }))}
+                        fullWidth={true}
+                      />
+                    </th>
+                    <th className="p-1.5">
+                      <MultiSelectDropdown
+                        label=""
+                        placeholder="All Subjects"
+                        options={filterOptions.subjects}
+                        selected={colFilters.subjects}
+                        onChange={(vals) => setColFilters((p) => ({ ...p, subjects: vals }))}
+                        fullWidth={true}
+                      />
+                    </th>
+                    <th className="p-1.5" />
+                    <th className="p-1.5" />
+                    <th className="p-1.5" />
+                    <th className="p-1.5">
+                      <MultiSelectDropdown
+                        label=""
+                        placeholder="All Transitions"
+                        options={filterOptions.indicators}
+                        selected={colFilters.indicators}
+                        onChange={(vals) => setColFilters((p) => ({ ...p, indicators: vals }))}
+                        fullWidth={true}
+                      />
+                    </th>
+                    <th className="p-1.5">
+                      <MultiSelectDropdown
+                        label=""
+                        placeholder="All Trends"
+                        options={filterOptions.trends}
+                        selected={colFilters.trends}
+                        onChange={(vals) => setColFilters((p) => ({ ...p, trends: vals }))}
+                        fullWidth={true}
+                      />
+                    </th>
+                    <th className="p-1.5">
+                      <input
+                        type="text"
+                        value={colFilters.conclusion}
+                        onChange={(e) => setColFilters((p) => ({ ...p, conclusion: e.target.value }))}
+                        placeholder="Filter conclusion..."
+                        className="w-full px-2 py-1.5 text-[11px] bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-1 focus:ring-violet-500"
+                      />
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {visibleRows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={7}
+                        colSpan={8}
                         className="py-10 text-center text-xs text-slate-400 font-semibold"
                       >
                         No Class–Subject pairs match the active filters.
@@ -1312,13 +1460,13 @@ const ExamScheduleComparisonTab = ({
                         key={row.id}
                         className="hover:bg-slate-50/70 transition-colors align-middle"
                       >
-                        <td className="py-2.5 px-4 font-bold text-dark-primary sticky left-0 bg-white z-10 whitespace-nowrap">
+                        <td className="py-2.5 px-3 w-[92px] min-w-[92px] max-w-[92px] font-bold text-dark-primary sticky left-0 bg-white z-10 whitespace-nowrap truncate">
                           {row.className}
                         </td>
                         <td className="py-2.5 px-3 font-semibold text-dark-primary whitespace-nowrap">
                           {row.subjectName}
                         </td>
-                        <td className="py-2.5 px-3 text-right bg-indigo-50/20 whitespace-nowrap">
+                        <td className="py-2.5 px-2.5 w-[108px] min-w-[108px] max-w-[108px] text-right bg-indigo-50/20 whitespace-nowrap">
                           {row.prevGap !== null ? (
                             <>
                               <div className="font-extrabold text-indigo-800">
@@ -1340,7 +1488,7 @@ const ExamScheduleComparisonTab = ({
                             <span className="text-slate-400">—</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-right bg-pink-50/20 whitespace-nowrap">
+                        <td className="py-2.5 px-2.5 w-[108px] min-w-[108px] max-w-[108px] text-right bg-pink-50/20 whitespace-nowrap">
                           {row.currGap !== null ? (
                             <>
                               <div className="font-extrabold text-pink-800">{row.currGap} pts</div>
@@ -1360,7 +1508,7 @@ const ExamScheduleComparisonTab = ({
                             <span className="text-slate-400">—</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                        <td className="py-2.5 px-2.5 w-[108px] min-w-[108px] max-w-[108px] text-right whitespace-nowrap">
                           {row.gapDelta !== null ? (
                             <>
                               <div
@@ -1405,7 +1553,7 @@ const ExamScheduleComparisonTab = ({
                             <span className="text-slate-400">—</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap min-w-[295px]">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           {row.prevStatus.code !== 'NONE' && row.currStatus.code !== 'NONE' ? (
                             <div className="inline-flex items-center flex-nowrap gap-1.5 whitespace-nowrap">
                               <IndicatorPill status={row.prevStatus} />
@@ -1416,62 +1564,64 @@ const ExamScheduleComparisonTab = ({
                             <span className="text-slate-400 text-[11px]">Incomplete Data</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-[11px] leading-snug text-slate-700 w-[230px] max-w-[240px]">
+                        <td className="py-2.5 px-3 whitespace-nowrap">
                           {row.direction === 'improved' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px] mr-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[10px]">
                               <i className="fas fa-arrow-trend-up text-[9px]" /> Improved
                             </span>
                           )}
                           {row.direction === 'dip' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300/70 font-bold text-[10px] mr-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300/70 font-bold text-[10px]">
                               <i className="fas fa-arrow-trend-down text-[9px]" /> Slight Dip
                             </span>
                           )}
                           {row.direction === 'notable-dip' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 border border-amber-400/70 font-bold text-[10px] mr-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-200 text-amber-950 border border-amber-400/70 font-bold text-[10px]">
                               <i className="fas fa-arrow-trend-down text-[9px]" /> Notable Dip
                             </span>
                           )}
                           {row.direction === 'mixed-progress' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-100 text-teal-900 border border-teal-300/70 font-bold text-[10px] mr-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-teal-100 text-teal-900 border border-teal-300/70 font-bold text-[10px]">
                               <i className="fas fa-arrows-left-right text-[9px]" /> Mixed Progress
                             </span>
                           )}
                           {row.direction === 'peer-shift' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300/70 font-bold text-[10px] mr-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300/70 font-bold text-[10px]">
                               Peer Shift
                             </span>
                           )}
                           {row.direction === 'peer-gain' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-300/70 font-bold text-[10px] mr-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-300/70 font-bold text-[10px]">
                               Peer Gain
                             </span>
                           )}
                           {row.direction === 'easing' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px] mr-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-bold text-[10px]">
                               <i className="fas fa-wave-square text-[9px]" /> Easing (Still Red)
                             </span>
                           )}
                           {row.direction === 'still-red' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px] mr-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px]">
                               Still Red
                             </span>
                           )}
                           {row.direction === 'slipped' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-orange-100 text-orange-900 font-bold text-[10px] mr-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-orange-100 text-orange-900 font-bold text-[10px]">
                               <i className="fas fa-arrow-trend-down text-[9px]" /> Slipped
                             </span>
                           )}
                           {row.direction === 'worsened' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px] mr-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-bold text-[10px]">
                               <i className="fas fa-arrow-trend-down text-[9px]" /> Worsened
                             </span>
                           )}
                           {row.direction === 'same' && (
-                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold text-[10px] mr-1">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-bold text-[10px]">
                               Steady
                             </span>
                           )}
+                        </td>
+                        <td className="py-2.5 px-3 text-[11px] leading-snug text-slate-700 whitespace-normal">
                           <span>{row.summary}</span>
                         </td>
                       </tr>
@@ -1562,6 +1712,14 @@ const ExamScheduleComparisonTab = ({
           </div>
         </>
       )}
+      {/* Notice Board Print Modal for Exam Comparison */}
+      <ExamComparisonNoticeModal
+        isOpen={showPrintModal}
+        onClose={() => setShowPrintModal(false)}
+        previousSchedule={previousSchedule}
+        currentSchedule={currentSchedule}
+        rows={visibleRows}
+      />
     </div>
   );
 };

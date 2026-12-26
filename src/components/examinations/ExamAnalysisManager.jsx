@@ -1,5 +1,5 @@
 // src/components/examinations/ExamAnalysisManager.jsx
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { supabase } from '../../utils/supabase';
 import { showToast } from '../../utils/toast';
 import { ConditionalBlock, useCanAccess } from '../portal-shared/ConditionalBlock';
@@ -56,6 +56,8 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
   const [allPeerGroupClasses, setAllPeerGroupClasses] = useState([]);
   const [showPeerGroupModal, setShowPeerGroupModal] = useState(false);
   const [masterLoading, setMasterLoading] = useState(true);
+  const [lang, setLang] = useState('en');
+  const tabActionsRef = useRef({ onExport: null, onPrint: null });
 
   // Filter selections
   const [selectedScheduleId, setSelectedScheduleId] = useState('');
@@ -259,8 +261,8 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
             </div>
           </div>
 
-          {/* Global Actions: Peer Groups + Refresh */}
-          <div className="flex items-center gap-2 self-start sm:self-auto">
+          {/* Global Actions: Peer Groups + Language + Export + Print + Refresh */}
+          <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
             <button
               type="button"
               onClick={() => setShowPeerGroupModal(true)}
@@ -277,6 +279,81 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
                 </span>
               )}
             </button>
+
+            {/* Fixed Language Toggle (EN | اردو) */}
+            <div
+              className="inline-flex items-center h-8 p-0.5 bg-slate-100 rounded-xl border border-slate-200/80 text-[11px] font-bold shrink-0"
+              title="Switch report language (English / Urdu)"
+            >
+              <button
+                type="button"
+                onClick={() => setLang('en')}
+                className={`px-2.5 h-full rounded-lg transition-all cursor-pointer ${
+                  lang === 'en'
+                    ? 'bg-white text-dark-primary shadow-2xs font-extrabold'
+                    : 'text-dark-muted hover:text-dark-primary'
+                }`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => setLang('ur')}
+                className={`px-2.5 h-full rounded-lg transition-all cursor-pointer ${
+                  lang === 'ur'
+                    ? 'bg-white text-dark-primary shadow-2xs font-extrabold'
+                    : 'text-dark-muted hover:text-dark-primary'
+                }`}
+                style={{ fontFamily: "'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', serif" }}
+              >
+                اردو
+              </button>
+            </div>
+
+            {/* Global Export Icon (behaves based on active tab) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof tabActionsRef.current?.onExport === 'function') {
+                  tabActionsRef.current.onExport();
+                } else {
+                  showToast('No data available to export', 'info');
+                }
+              }}
+              className="w-8 h-8 flex items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-all shadow-2xs cursor-pointer shrink-0"
+              title={
+                activeTab === 'marks'
+                  ? 'Export Mark Distribution CSV'
+                  : activeTab === 'std-dev'
+                    ? 'Export Deviation Heatmap CSV'
+                    : 'Export Exam Comparison CSV'
+              }
+            >
+              <i className="fas fa-file-excel text-xs" />
+            </button>
+
+            {/* Global Print Icon (behaves based on active tab) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof tabActionsRef.current?.onPrint === 'function') {
+                  tabActionsRef.current.onPrint();
+                } else {
+                  window.print();
+                }
+              }}
+              className="w-8 h-8 flex items-center justify-center rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 transition-all shadow-2xs cursor-pointer shrink-0"
+              title={
+                activeTab === 'marks'
+                  ? 'Print Class-Wise Subject Review'
+                  : activeTab === 'std-dev'
+                    ? 'Notice Board Treemap Print'
+                    : 'Notice Board Class Progress Print'
+              }
+            >
+              <i className="fas fa-print text-xs" />
+            </button>
+
             <button
               type="button"
               onClick={handleRefresh}
@@ -392,6 +469,7 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
               results={results}
               entries={entries}
               loading={dataLoading}
+              tabActionsRef={tabActionsRef}
             />
           </ConditionalBlock>
         )}
@@ -423,6 +501,8 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
               allPeerGroups={allPeerGroups}
               allPeerGroupClasses={allPeerGroupClasses}
               onOpenPeerGroups={() => setShowPeerGroupModal(true)}
+              lang={lang}
+              tabActionsRef={tabActionsRef}
             />
           </ConditionalBlock>
         )}
@@ -454,6 +534,8 @@ const ExamAnalysisManager = ({ userRoles = [], user = null, onBack = null }) => 
               userRoles={userRoles}
               allPeerGroups={allPeerGroups}
               allPeerGroupClasses={allPeerGroupClasses}
+              lang={lang}
+              tabActionsRef={tabActionsRef}
             />
           </ConditionalBlock>
         )}
